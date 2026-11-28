@@ -1,0 +1,216 @@
+{
+  "id": "village",
+  "name": "灰烬村",
+  "width": 24,
+  "height": 12,
+  "tiles": [
+    "########################",
+    "#......#........#......#",
+    "#..,...#....o...#..,..,#",
+    "#......#........#......#",
+    "#..,...#........#......#",
+    "#......+........+......#",
+    "#......#........#......=",
+    "#~~....#........#......#",
+    "#~~=...#........#......#",
+    "#......#........#..,...#",
+    "#..,...#........#......#",
+    "########################"
+  ],
+  "entities": [
+    {
+      "id": "elder",
+      "name": "守灯人·弥拉",
+      "glyph": "E",
+      "color": "#f3d488",
+      "x": 11,
+      "y": 4,
+      "solid": true,
+      "script": [
+        {
+          "op": "if",
+          "condition": { "flag": "quest_started" },
+          "then": [
+            {
+              "op": "say",
+              "speaker": "守灯人·弥拉",
+              "text": "风里有灰的味道。你把余烬灯找回来了吗？"
+            },
+            {
+              "op": "if",
+              "condition": {
+                "all": [
+                  { "has_item": "charm", "count": 1 }
+                ]
+              },
+              "then": [
+                {
+                  "op": "say",
+                  "speaker": "守灯人·弥拉",
+                  "text": "你身上有苔石护符。旧灯遗迹里的影子会怕它——至少会怕一小会儿。"
+                }
+              ],
+              "else": [
+                {
+                  "op": "say",
+                  "speaker": "守灯人·弥拉",
+                  "text": "沿东边的木阶出村，穿过余烬林。遗迹就在林子的北面。别空着手去。"
+                }
+              ]
+            }
+          ],
+          "else": [
+            {
+              "op": "say",
+              "speaker": "守灯人·弥拉",
+              "text": "你终于来了，旅人。我是弥拉，村里最后一个守灯人。"
+            },
+            {
+              "op": "say",
+              "speaker": "守灯人·弥拉",
+              "text": "村子的火种正在熄灭。旧灯遗迹的祭坛上，还亮着一盏「余烬灯」。把它带回来，灰烬村就能再撑过一个冬天。"
+            },
+            {
+              "op": "choice",
+              "prompt": "弥拉看着你，等一个回答。",
+              "options": [
+                {
+                  "label": "答应她",
+                  "steps": [
+                    { "op": "give", "item": "herb", "count": 2 },
+                    { "op": "set", "flag": "quest_started" },
+                    { "op": "set_var", "var": "quest_stage", "value": 1 },
+                    {
+                      "op": "say",
+                      "speaker": "守灯人·弥拉",
+                      "text": "收下苦叶草。林里的苔藓团子会咬人，别硬撑。东边的木阶会带你出村。"
+                    }
+                  ]
+                },
+                {
+                  "label": "再考虑一下",
+                  "steps": [
+                    {
+                      "op": "say",
+                      "speaker": "守灯人·弥拉",
+                      "text": "路一直都在。等你想清楚了，再来找我。"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "healer",
+      "name": "草医·库恩",
+      "glyph": "h",
+      "color": "#84e0be",
+      "x": 19,
+      "y": 4,
+      "solid": true,
+      "script": [
+        {
+          "op": "if",
+          "condition": { "flag": "healer_helped" },
+          "then": [
+            {
+              "op": "say",
+              "speaker": "草医·库恩",
+              "text": "药篓空了。余烬林深处应该还有苦叶草，回来时记得带一些。"
+            }
+          ],
+          "else": [
+            {
+              "op": "say",
+              "speaker": "草医·库恩",
+              "text": "你脸上的灰比伤口还厚。过来，让我看看。"
+            },
+            { "op": "heal", "amount": 8 },
+            { "op": "give", "item": "herb", "count": 1 },
+            { "op": "set", "flag": "healer_helped" },
+            {
+              "op": "say",
+              "speaker": "草医·库恩",
+              "text": "只能帮到这儿了。活着回来，我再替你敷药。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "child",
+      "name": "小满",
+      "glyph": "k",
+      "color": "#f0bed7",
+      "x": 19,
+      "y": 7,
+      "solid": true,
+      "script": [
+        {
+          "op": "if",
+          "condition": { "var": "child_talks", "op": ">=", "value": 1 },
+          "then": [
+            {
+              "op": "say",
+              "speaker": "小满",
+              "text": "你又回来啦。夜里别往北看，遗迹的窗户会亮，可那里明明没有人住。"
+            }
+          ],
+          "else": [
+            {
+              "op": "say",
+              "speaker": "小满",
+              "text": "你是从外面来的吧？弥拉奶奶说，村子以前不用点灯，因为天上有一颗不会灭的星星。"
+            },
+            {
+              "op": "say",
+              "speaker": "小满",
+              "text": "后来星星落进了遗迹里，就变成那盏灯啦。你要去把它拿回来吗？"
+            },
+            { "op": "set_var", "var": "child_talks", "value": 1 }
+          ]
+        }
+      ]
+    }
+  ],
+  "triggers": [
+    {
+      "id": "old_well",
+      "x": 4,
+      "y": 9,
+      "once": true,
+      "glyph": "?",
+      "color": "#7ec8e3",
+      "script": [
+        { "op": "log", "text": "井水映出一片没有星星的夜空。" },
+        { "op": "add_var", "var": "lore", "amount": 1 }
+      ]
+    },
+    {
+      "id": "gate_wind",
+      "x": 20,
+      "y": 6,
+      "once": true,
+      "require": { "flag": "quest_started" },
+      "script": [
+        {
+          "op": "log",
+          "text": "木阶外的风带着松脂和冷灰的味道。余烬林在前方。"
+        }
+      ]
+    }
+  ],
+  "exits": [
+    {
+      "x": 23,
+      "y": 6,
+      "to": "emberwood",
+      "at": [2, 9],
+      "require": { "flag": "quest_started" },
+      "locked_message": "守灯人还没有告诉你出村的理由。"
+    }
+  ]
+}

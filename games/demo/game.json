@@ -1,0 +1,172 @@
+{
+  "format": 1,
+  "id": "emberfall",
+  "title": "余烬灯",
+  "subtitle": "The Lantern of Emberfall",
+  "author": "GlyphForge Demo",
+  "version": "1.0.0",
+  "save_key": "emberfall",
+  "start_map": "village",
+  "start_pos": { "x": 12, "y": 7 },
+  "maps": ["village.json", "emberwood.json", "ruins.json"],
+
+  "theme": {
+    "bg": "#090c12",
+    "panel": "#121823",
+    "panel_alt": "#1c2534",
+    "border": "#35435a",
+    "text": "#d6dde8",
+    "dim": "#77839a",
+    "accent": "#e9c46a",
+    "danger": "#e06c75",
+    "success": "#7fd18f",
+    "hp": "#7ecc92",
+    "gold": "#e9c46a",
+    "title": "#f3d488"
+  },
+
+  "tiles": {
+    ".": {
+      "glyph": ".",
+      "color": "#617081",
+      "bg": "#0d1117",
+      "walkable": true,
+      "name": "石板"
+    },
+    ",": {
+      "glyph": ",",
+      "color": "#5f9e6b",
+      "bg": "#0d1511",
+      "walkable": true,
+      "name": "苔草"
+    },
+    "#": {
+      "glyph": "#",
+      "color": "#59616c",
+      "bg": "#171d26",
+      "walkable": false,
+      "name": "石墙"
+    },
+    "~": {
+      "glyph": "~",
+      "color": "#4a7fa8",
+      "bg": "#0b1621",
+      "walkable": false,
+      "name": "冷水"
+    },
+    "T": {
+      "glyph": "T",
+      "color": "#4e7a56",
+      "bg": "#0c1310",
+      "walkable": false,
+      "name": "老树"
+    },
+    "=": {
+      "glyph": "=",
+      "color": "#c09a62",
+      "bg": "#1a1611",
+      "walkable": true,
+      "name": "木阶"
+    },
+    "+": {
+      "glyph": "+",
+      "color": "#b18a57",
+      "bg": "#1a1611",
+      "walkable": true,
+      "name": "木门"
+    },
+    "o": {
+      "glyph": "o",
+      "color": "#e9c46a",
+      "bg": "#15130f",
+      "walkable": false,
+      "name": "灯柱"
+    }
+  },
+
+  "items": {
+    "herb": {
+      "name": "苦叶草",
+      "glyph": "*",
+      "color": "#7fd18f",
+      "description": "揉碎后敷在伤口上，恢复 8 点生命。",
+      "heal": 8
+    },
+    "tonic": {
+      "name": "琥珀药",
+      "glyph": "!",
+      "color": "#e9a86a",
+      "description": "林间隐士的秘药，恢复 16 点生命。",
+      "heal": 16
+    },
+    "charm": {
+      "name": "苔石护符",
+      "glyph": "o",
+      "color": "#84e0be",
+      "description": "温热的石片，刻着一圈看不懂的纹路。",
+      "key_item": true
+    },
+    "ember_lantern": {
+      "name": "余烬灯",
+      "glyph": "!",
+      "color": "#f3d488",
+      "description": "即使在无风的黑暗里，灯芯也从未熄灭。",
+      "key_item": true
+    }
+  },
+
+  "enemies": {
+    "mossling": {
+      "name": "苔藓团子",
+      "glyph": "m",
+      "color": "#7fd18f",
+      "hp": 12,
+      "atk": 4,
+      "def": 0,
+      "xp": 8,
+      "gold": 4,
+      "intro": "落叶下弹出一团湿漉漉的苔藓。",
+      "defeat_text": "苔藓散开，露出几枚旧铜币。",
+      "drop": { "item": "herb", "count": 1, "chance": 70 }
+    },
+    "wisp": {
+      "name": "空心灯灵",
+      "glyph": "w",
+      "color": "#70acff",
+      "hp": 20,
+      "atk": 6,
+      "def": 1,
+      "xp": 14,
+      "gold": 9,
+      "intro": "一盏破碎的灯影浮在半空，发出空洞的嗡鸣。",
+      "defeat_text": "灯影碎成微光，像一场短暂的流星。",
+      "drop": { "item": "tonic", "count": 1, "chance": 100 }
+    },
+    "shade": {
+      "name": "灰烬守影",
+      "glyph": "S",
+      "color": "#e06c75",
+      "hp": 34,
+      "atk": 7,
+      "def": 2,
+      "xp": 26,
+      "gold": 25,
+      "intro": "祭坛背后的阴影站起来了，手中握着一截熄灭的灯芯。",
+      "defeat_text": "守影跪倒在地，散成一片安静的灰。",
+      "drop": { "item": "tonic", "count": 1, "chance": 100 }
+    }
+  },
+
+  "player": {
+    "name": "旅人",
+    "glyph": "@",
+    "color": "#f2cf6e",
+    "max_hp": 28,
+    "atk": 6,
+    "def": 2,
+    "gold": 3,
+    "inventory": [
+      { "item": "herb", "count": 2 }
+    ]
+  }
+}

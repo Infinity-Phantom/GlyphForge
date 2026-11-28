@@ -1,0 +1,180 @@
+{
+  "id": "emberwood",
+  "name": "余烬林",
+  "width": 26,
+  "height": 14,
+  "tiles": [
+    "#############=############",
+    "#........................#",
+    "#..T...........T.........#",
+    "#.....,.............,....#",
+    "#.....T...........T......#",
+    "#........................#",
+    "#....T...................#",
+    "#..............~~~~......#",
+    "#.....T.......~~~~~......#",
+    "=........................#",
+    "#....,...................#",
+    "#........T.............,.#",
+    "#....T...........T.......#",
+    "##########################"
+  ],
+  "entities": [
+    {
+      "id": "hermit",
+      "name": "林中隐士",
+      "glyph": "H",
+      "color": "#bcb0e8",
+      "x": 12,
+      "y": 5,
+      "solid": true,
+      "script": [
+        {
+          "op": "if",
+          "condition": { "flag": "met_hermit" },
+          "then": [
+            {
+              "op": "say",
+              "speaker": "林中隐士",
+              "text": "灯在遗迹中央。影子怕的不是光，是记得光的人。"
+            }
+          ],
+          "else": [
+            {
+              "op": "say",
+              "speaker": "林中隐士",
+              "text": "已经很久没有活人穿过这片林子了。你身上有灰烬村的味道。"
+            },
+            {
+              "op": "say",
+              "speaker": "林中隐士",
+              "text": "前面的石阶通向旧灯遗迹。守影会在灯边等你。带点什么走吧，别空着手。"
+            },
+            {
+              "op": "choice",
+              "prompt": "隐士把两样东西摆在石头上。",
+              "options": [
+                {
+                  "label": "收下苔石护符",
+                  "steps": [
+                    { "op": "give", "item": "charm", "count": 1 },
+                    { "op": "set", "flag": "met_hermit" },
+                    { "op": "set_var", "var": "quest_stage", "value": 2 },
+                    {
+                      "op": "say",
+                      "speaker": "林中隐士",
+                      "text": "石头记得火的样子。把它带在身上，守影会迟疑一瞬。"
+                    }
+                  ]
+                },
+                {
+                  "label": "请他替你疗伤",
+                  "steps": [
+                    { "op": "heal", "amount": 14 },
+                    { "op": "give", "item": "tonic", "count": 1 },
+                    { "op": "set", "flag": "met_hermit" },
+                    {
+                      "op": "say",
+                      "speaker": "林中隐士",
+                      "text": "伤口会好，影子不会。琥珀药留到最冷的时候再喝。"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "triggers": [
+    {
+      "id": "root_cache",
+      "x": 4,
+      "y": 12,
+      "once": true,
+      "require": { "has_item": "charm", "count": 1 },
+      "glyph": "?",
+      "color": "#84e0be",
+      "script": [
+        { "op": "log", "text": "护符贴着掌心发热，树根下露出一个油布包。" },
+        { "op": "give", "item": "tonic", "count": 1 }
+      ]
+    },
+    {
+      "id": "mossling_ambush",
+      "x": 8,
+      "y": 3,
+      "once": true,
+      "script": [
+        { "op": "log", "text": "落叶猛地鼓起，湿冷的苔藓从下面钻了出来。" },
+        {
+          "op": "battle",
+          "enemy": "mossling",
+          "on_win": [
+            { "op": "log", "text": "林子里又安静下来，只剩风吹过树梢。" }
+          ],
+          "on_flee": [
+            { "op": "log", "text": "你退到小径尽头，苔藓团子没有追来。" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "wisp_ambush",
+      "x": 20,
+      "y": 10,
+      "once": true,
+      "script": [
+        { "op": "log", "text": "一盏没有灯罩的火苗从树后飘出，绕着你的影子打转。" },
+        {
+          "op": "battle",
+          "enemy": "wisp",
+          "on_win": [
+            { "op": "log", "text": "碎光落进草丛，像一场没有声音的雨。" }
+          ],
+          "on_flee": [
+            { "op": "log", "text": "你借着树影甩开了灯灵。" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "forest_whisper",
+      "x": 13,
+      "y": 9,
+      "once": true,
+      "require": { "flag": "quest_started" },
+      "script": [
+        { "op": "log", "text": "风穿过空枝，听起来像是在低声念你的名字。" }
+      ]
+    }
+  ],
+  "exits": [
+    {
+      "x": 0,
+      "y": 9,
+      "to": "village",
+      "at": [21, 6]
+    },
+    {
+      "x": 13,
+      "y": 0,
+      "to": "ruins",
+      "at": [10, 11],
+      "require": { "flag": "quest_started" },
+      "locked_message": "石阶上有一层看不见的阻力。也许该先和守灯人谈谈。"
+    }
+  ],
+  "on_enter": [
+    {
+      "op": "if",
+      "condition": { "flag": "forest_seen" },
+      "then": [],
+      "else": [
+        { "op": "set", "flag": "forest_seen" },
+        { "op": "log", "text": "余烬林里没有鸟声，只有很远的地方传来水滴的回响。" }
+      ]
+    }
+  ]
+}
