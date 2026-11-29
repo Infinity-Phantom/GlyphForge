@@ -7,7 +7,7 @@ if not exist build mkdir build
 
 set CXX=g++
 set FLAGS=-std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -Isrc
-set SOURCES=src\main.cpp src\core\*.cpp src\game\*.cpp src\ui\*.cpp
+set SOURCES=src\main.cpp src\app.cpp src\core\*.cpp src\game\*.cpp src\ui\*.cpp
 
 if /I "%1"=="tests" goto tests
 

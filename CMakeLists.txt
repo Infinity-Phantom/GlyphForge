@@ -15,7 +15,7 @@ file(GLOB_RECURSE GF_LIBRARY_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/*.cpp"
 )
 
-add_executable(glyphforge src/main.cpp ${GF_LIBRARY_SOURCES})
+add_executable(glyphforge src/main.cpp src/app.cpp ${GF_LIBRARY_SOURCES})
 target_include_directories(glyphforge PRIVATE src)
 target_compile_options(glyphforge PRIVATE -Wall -Wextra)
 

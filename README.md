@@ -140,7 +140,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -Isrc `
 ```sh
 # POSIX
 g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -Isrc \
-  src/main.cpp src/core/*.cpp src/game/*.cpp src/ui/*.cpp \
+  src/main.cpp src/app.cpp src/core/*.cpp src/game/*.cpp src/ui/*.cpp \
   -o build/glyphforge
 ```
 

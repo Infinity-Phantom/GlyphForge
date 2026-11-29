@@ -6,6 +6,7 @@ ifeq ($(OS),Windows_NT)
 LDLIBS += -lwinmm
 endif
 
+APP_SOURCE := src/app.cpp
 LIB_SOURCES := $(wildcard src/core/*.cpp src/game/*.cpp src/ui/*.cpp)
 TEST_SOURCES := $(wildcard tests/test_*.cpp) tests/framework.cpp tests/main.cpp
 
@@ -13,12 +14,17 @@ TEST_SOURCES := $(wildcard tests/test_*.cpp) tests/framework.cpp tests/main.cpp
 
 all: build/glyphforge
 
-build/glyphforge: src/main.cpp $(LIB_SOURCES)
+build:
+ifeq ($(OS),Windows_NT)
+	@if not exist build mkdir build
+else
 	@mkdir -p build
-	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDLIBS)
+endif
 
-build/glyphforge_tests: $(LIB_SOURCES) tests/framework.cpp tests/main.cpp $(filter-out tests/framework.cpp tests/main.cpp,$(TEST_SOURCES))
-	@mkdir -p build
+build/glyphforge: build src/main.cpp $(APP_SOURCE) $(LIB_SOURCES)
+	$(CXX) $(CXXFLAGS) $(filter-out build,$^) -o $@ $(LDLIBS)
+
+build/glyphforge_tests: build $(LIB_SOURCES) tests/framework.cpp tests/main.cpp $(filter-out tests/framework.cpp tests/main.cpp,$(TEST_SOURCES))
 	$(CXX) $(CXXFLAGS) $(LIB_SOURCES) tests/framework.cpp tests/main.cpp $(filter-out tests/framework.cpp tests/main.cpp,$(TEST_SOURCES)) -o $@ $(LDLIBS)
 
 tests: build/glyphforge_tests
