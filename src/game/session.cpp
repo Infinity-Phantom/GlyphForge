@@ -270,7 +270,10 @@ CommandResult run_shell_command(const std::string& command) {
     }
     result.timed_out = timeout;
     if (timeout) {
-        result.output += "\n[command timed out after 30 seconds]";
+        if (!result.output.empty()) {
+            result.output += '\n';
+        }
+        result.output += "[command timed out after 30 seconds]";
     }
     result.output = decode_native_output(result.output);
     return result;
@@ -397,7 +400,10 @@ CommandResult run_shell_command(const std::string& command) {
     if (timeout) {
         int status = 0;
         waitpid(pid, &status, 0);
-        result.output += "\n[command timed out after 30 seconds]";
+        if (!result.output.empty()) {
+            result.output += '\n';
+        }
+        result.output += "[command timed out after 30 seconds]";
     }
     result.timed_out = timeout;
     result.output = sanitize_output(result.output);
@@ -1687,9 +1693,6 @@ void Session::perform_exec(const std::string& command) {
     data.text = result.output;
     if (data.text.empty()) {
         data.text = "(no output)";
-    }
-    if (result.timed_out) {
-        data.text += "\n\n[process terminated after timeout]";
     }
     exec_exit_ = result.exit_code;
     output_ = std::move(data);
