@@ -93,7 +93,7 @@ std::string sanitize_output(std::string_view raw) {
 // consoles but may be in the system OEM code page on non-English Windows. Use
 // strict UTF-8 when possible and fall back to the OEM code page, then to lenient
 // sanitising, so non-ASCII output is readable where possible and never crashes.
-std::string decode_native_output(std::string_view raw) {
+[[maybe_unused]] std::string decode_native_output(std::string_view raw) {
 #ifdef _WIN32
     if (!raw.empty()) {
         const int utf8_probe = MultiByteToWideChar(
@@ -308,6 +308,13 @@ CommandResult run_shell_command(const std::string& command) {
     close(pipe_fds[1]);
     const auto started = std::chrono::steady_clock::now();
     bool timeout = false;
+    bool pipe_closed = false;
+    auto close_pipe = [&]() {
+        if (!pipe_closed) {
+            close(pipe_fds[0]);
+            pipe_closed = true;
+        }
+    };
     for (;;) {
         const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
                                  std::chrono::steady_clock::now() - started)
@@ -318,63 +325,79 @@ CommandResult run_shell_command(const std::string& command) {
             result.exit_code = -1;
             break;
         }
-        pollfd descriptor{};
-        descriptor.fd = pipe_fds[0];
-        descriptor.events = POLLIN;
-        const int ready = poll(&descriptor, 1, 100);
-        if (ready > 0 && (descriptor.revents & POLLIN)) {
-            char buffer[4096];
-            const ssize_t read = ::read(pipe_fds[0], buffer, sizeof(buffer));
-            if (read > 0) {
-                if (result.output.size() < kMaxExecOutput) {
-                    const std::size_t room = kMaxExecOutput - result.output.size();
-                    result.output.append(buffer,
-                                         std::min<std::size_t>(room,
-                                                               static_cast<std::size_t>(read)));
+        if (!pipe_closed) {
+            pollfd descriptor{};
+            descriptor.fd = pipe_fds[0];
+            descriptor.events = POLLIN;
+            const int ready = poll(&descriptor, 1, 50);
+            // POLLHUP can be reported without POLLIN when the child closes the
+            // pipe, so treat hangup/error as readable and detect EOF via read().
+            if (ready > 0 &&
+                (descriptor.revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL))) {
+                char buffer[4096];
+                const ssize_t bytes =
+                    ::read(pipe_fds[0], buffer, sizeof(buffer));
+                if (bytes > 0) {
+                    if (result.output.size() < kMaxExecOutput) {
+                        const std::size_t room =
+                            kMaxExecOutput - result.output.size();
+                        result.output.append(
+                            buffer, std::min<std::size_t>(
+                                        room,
+                                        static_cast<std::size_t>(bytes)));
+                    }
+                    continue;
                 }
+                if (bytes == 0) {
+                    close_pipe();
+                } else if (errno != EAGAIN && errno != EINTR) {
+                    close_pipe();
+                }
+            } else if (ready < 0 && errno == EINTR) {
                 continue;
             }
-            if (read == 0) {
-                break;
-            }
-        } else if (ready == 0) {
-            int status = 0;
-            if (waitpid(pid, &status, WNOHANG) == pid) {
-                result.exit_code =
-                    WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-                // Drain already-buffered output without blocking on a pipe
-                // that a lingering grandchild might still hold open.
+        }
+        int status = 0;
+        const pid_t reaped = waitpid(pid, &status, WNOHANG);
+        if (reaped == pid) {
+            // Drain already-buffered output without blocking on a pipe that a
+            // lingering grandchild might still hold open.
+            if (!pipe_closed) {
                 const int flags = fcntl(pipe_fds[0], F_GETFL, 0);
                 if (flags >= 0) {
                     fcntl(pipe_fds[0], F_SETFL, flags | O_NONBLOCK);
                 }
                 char buffer[4096];
-                ssize_t read = 0;
-                while ((read = ::read(pipe_fds[0], buffer, sizeof(buffer))) > 0) {
+                ssize_t bytes = 0;
+                while ((bytes = ::read(pipe_fds[0], buffer, sizeof(buffer))) >
+                       0) {
                     if (result.output.size() < kMaxExecOutput) {
                         const std::size_t room =
                             kMaxExecOutput - result.output.size();
                         result.output.append(
-                            buffer, std::min<std::size_t>(room,
-                                                          static_cast<std::size_t>(read)));
+                            buffer, std::min<std::size_t>(
+                                        room,
+                                        static_cast<std::size_t>(bytes)));
                     }
                 }
-                close(pipe_fds[0]);
-                result.timed_out = timeout;
-                result.output = sanitize_output(result.output);
-                return result;
+                close_pipe();
             }
+            result.exit_code =
+                WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+            break;
         }
+        if (reaped < 0 && errno != EINTR) {
+            close_pipe();
+            result.exit_code = -1;
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
-    close(pipe_fds[0]);
+    close_pipe();
     if (timeout) {
-        kill(-pid, SIGKILL);
+        int status = 0;
+        waitpid(pid, &status, 0);
         result.output += "\n[command timed out after 30 seconds]";
-    }
-    int status = 0;
-    waitpid(pid, &status, 0);
-    if (!timeout) {
-        result.exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
     }
     result.timed_out = timeout;
     result.output = sanitize_output(result.output);
