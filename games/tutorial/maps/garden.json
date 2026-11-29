@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "id": "garden",
+  "name": "First Steps Garden",
+  "music": "garden",
+  "legend": {
+    "#": { "glyph": "█", "solid": true, "name": "Garden wall" },
+    ".": { "glyph": "·", "solid": false, "name": "Lawn" },
+    "=": { "glyph": "=", "solid": false, "name": "Stone path" },
+    "T": { "glyph": "▓", "solid": true, "name": "Shade tree" }
+  },
+  "tiles": [
+    "###############",
+    "#.............#",
+    "#.....T.......#",
+    "#.............#",
+    "#..=========..#",
+    "#.............#",
+    "#.............#",
+    "#.............#",
+    "###############"
+  ],
+  "exits": [],
+  "npcs": [
+    { "id": "guide", "name": "Guide", "glyph": "G", "x": 6, "y": 4, "facing": "down", "script": "scripts/guide.gfs" }
+  ],
+  "triggers": [
+    { "id": "tall_grass", "x": 4, "y": 2, "mode": "enter", "once": false, "script": "scripts/grass_battle.gfs" },
+    { "id": "flowerbed", "x": 10, "y": 5, "mode": "enter", "once": true, "script": "scripts/flowerbed.gfs" }
+  ],
+  "on_enter": "scripts/garden_enter.gfs"
+}

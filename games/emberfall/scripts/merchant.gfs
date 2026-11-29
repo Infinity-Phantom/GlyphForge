@@ -1,0 +1,28 @@
+# scripts/merchant.gfs
+# A tiny script-authored shop: the classic "if gold >= 20" pattern.
+# The docs recommend exactly this shape for shops built from event scripts.
+
+say "Merchant Dell" "Draughts! Bitter, reliable draughts!"
+
+if gold >= 20
+    choice "Buy a Potion for 20 gold?"
+        option "Yes, please." -> buy_potion
+        option "Maybe later." -> leave_shop
+    endchoice
+    jump leave_shop
+else
+    say "Merchant Dell" "You look light in the purse, friend. Come back with 20 gold."
+end
+
+return
+
+::buy_potion
+set gold = gold - 20
+give potion 1
+notify "Bought: Potion x1"
+say "Merchant Dell" "A fine choice. Mind the cork."
+return
+
+::leave_shop
+say "Merchant Dell" "The hearth keeps the cold out. Mostly."
+return

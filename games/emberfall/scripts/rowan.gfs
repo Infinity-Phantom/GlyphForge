@@ -1,0 +1,9 @@
+# scripts/rowan.gfs
+# A villager whose mood changes once the quest is finished.
+
+if flag.quest_done
+    say "Villager Rowan" "The hearth in my hut is warm again! I will bake bread for the whole village."
+else
+    say "Villager Rowan" "Ash falls like grey snow. My roof will not hold another winter."
+    say "Villager Rowan" "If Maeve's shard ever returns, I will believe in miracles again."
+end

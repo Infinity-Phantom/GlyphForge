@@ -1,0 +1,15 @@
+# scripts/village_enter.gfs
+# Runs through the map's "on_enter" hook the first time Ember Village loads.
+# The flag below keeps the intro from repeating on later visits.
+
+if flag.intro_seen
+    return
+end
+
+set flag.intro_seen = true
+music village
+
+say "Narrator" "The village of Emberfall huddles beneath a sky of drifting ash."
+say "Narrator" "Once the Ember Shard kept every hearth burning. Now only Elder Maeve still hopes."
+say "Narrator" "Walk with the arrow keys. Press Confirm to talk to people and to step through gates."
+notify "Find Elder Maeve in the plaza and press Confirm."

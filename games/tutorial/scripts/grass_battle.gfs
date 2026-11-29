@@ -1,0 +1,27 @@
+# scripts/grass_battle.gfs
+# A repeatable "enter" trigger on the tall grass tile. It is deliberately NOT
+# "once": true, so a player who loses can walk back in and try the battle again.
+# The flag stops the fight once the slime has actually been beaten.
+# This tiny package has no separate battle track, so the garden music keeps
+# playing; a larger scenario would switch with "music battle" here.
+
+if flag.slime_beaten
+    say "Only a harmless puddle remains in the tall grass."
+    return
+end
+
+say "A Garden Slime bounces out of the tall grass!"
+battle slime
+
+if battle.result == "defeat"
+    # Defeat is never a game over: the script is expected to handle it.
+    heal 999
+    notify "The slime oozes away. Try again when you are ready."
+elif battle.result == "flee"
+    notify "You step back out of the grass."
+else
+    give potion 1
+    set flag.slime_beaten = true
+    notify "Victory! You found a potion."
+    say "Return to the Guide to finish the lesson."
+end

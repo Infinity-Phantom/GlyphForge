@@ -1,0 +1,7 @@
+# scripts/flowerbed.gfs
+# A one-time "enter" trigger: the map trigger has "once": true, so the potion
+# can only be picked up a single time.
+
+say "Among the flowers you find a stoppered potion."
+give potion 1
+notify "Found: Potion x1"

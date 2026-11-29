@@ -1,0 +1,32 @@
+# scripts/ruins_boss.gfs
+# The Warden guards the Ember Shard. The map trigger is repeatable so a player
+# who is defeated can walk back and try again; the flag stops the fight after a
+# win. A flee leaves the Warden alive, so the player can return later.
+
+if flag.warden_defeated
+    say "Only ash and a cold wind remain where the Warden stood."
+    return
+end
+
+music battle
+say "Warden" "A hundred winters I have kept this shard from the sun. Turn back."
+battle warden
+
+if battle.result == "defeat"
+    warp village 12 9 up
+    heal 999
+    music village
+    notify "The Warden's blow knocks you back to Emberfall."
+    say "Elder Maeve" "You are alive. The shard can wait. Rest first."
+elif battle.result == "flee"
+    say "You slip back into the dark corridor. The Warden laughs behind you."
+    music ruins
+else
+    give ember_shard 1
+    set flag.warden_defeated = true
+    set flag.ember_shard_taken = true
+    notify "You claim the Ember Shard!"
+    say "The Warden crumbles to ash. The Ember Shard hums in the dark."
+    say "Carry the shard back to Elder Maeve in Emberfall."
+    music ruins
+end

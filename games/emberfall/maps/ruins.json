@@ -1,0 +1,36 @@
+{
+  "format": 1,
+  "id": "ruins",
+  "name": "Sunken Ruins",
+  "music": "ruins",
+  "legend": {
+    "#": { "glyph": "█", "solid": true, "name": "Ruined wall" },
+    ".": { "glyph": "·", "solid": false, "name": "Dust and rubble" },
+    "=": { "glyph": "=", "solid": false, "name": "Processional way" },
+    "P": { "glyph": "│", "solid": true, "name": "Broken pillar" }
+  },
+  "tiles": [
+    "#####################",
+    "#...................#",
+    "#..P...........P....#",
+    "#.........=.........#",
+    "#..P......=......P..#",
+    "#.........=.........#",
+    "#....P....=....P....#",
+    "#.........=.........#",
+    "#..#......=......#..#",
+    "#..#......=......#..#",
+    "#.........=.........#",
+    "#..P......=......P..#",
+    "#.........=.........#",
+    "#.........=.........#",
+    "##########=##########"
+  ],
+  "exits": [
+    { "x": 10, "y": 14, "to": "forest", "tx": 8, "ty": 1, "facing": "down" }
+  ],
+  "npcs": [],
+  "triggers": [
+    { "id": "warden_guard", "x": 10, "y": 4, "mode": "enter", "once": false, "script": "scripts/ruins_boss.gfs" }
+  ]
+}

@@ -1,0 +1,13 @@
+# scripts/gate_pass.gfs
+# The north pass gate is a trigger, not an exit: it warps only once Elder Maeve
+# has started the quest and opened it. She sets both flags in scripts/elder.gfs.
+# If the gate is still barred the player just gets a hint and stays in the map.
+
+if flag.quest_started and flag.gate_open
+    notify "The pass gate swings open."
+    music forest
+    warp forest 8 12 down
+else
+    say "The old pass gate is barred with elder-iron."
+    say "A word with Elder Maeve might change that."
+end

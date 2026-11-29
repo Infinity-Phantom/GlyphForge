@@ -1,0 +1,23 @@
+# scripts/forest_battle.gfs
+# One-time encounter on the forest trail (the map trigger has "once": true).
+# Defeat is not a game over: the player is sent home and healed.
+
+music battle
+say "A scarred Ashen Boar bursts out of the bracken!"
+battle boar
+
+if battle.result == "defeat"
+    warp village 12 9 up
+    heal 999
+    music village
+    notify "You wake in Emberfall. Elder Maeve tends your wounds."
+    say "Elder Maeve" "The woods sent you back. Rest, then try the pass again."
+elif battle.result == "flee"
+    notify "You slip away through the ash."
+    music forest
+else
+    set flag.boar_defeated = true
+    notify "The boar flees into the ash."
+    say "The trail north is clear now."
+    music forest
+end

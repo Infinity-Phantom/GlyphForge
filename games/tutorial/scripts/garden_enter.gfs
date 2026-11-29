@@ -1,0 +1,18 @@
+# scripts/garden_enter.gfs
+# Map "on_enter" hook: the map files can name a script that runs whenever the
+# map becomes active through normal movement. flag.intro_seen makes it run only
+# on the very first visit.
+#
+# This file also doubles as the tutorial's "hello world": every line is one
+# command, indentation is ignored, and # starts a comment.
+
+if flag.intro_seen
+    return
+end
+
+set flag.intro_seen = true
+music garden
+
+say "Narrator" "Welcome to the First Steps garden."
+say "Narrator" "Everything in a GlyphForge scenario is data: maps, scripts, music, and a manifest."
+say "Narrator" "Talk to the Guide, then walk north into the tall grass."
