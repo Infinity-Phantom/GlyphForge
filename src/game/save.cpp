@@ -9,6 +9,16 @@
 #include <system_error>
 #include <utility>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
 namespace gf::game {
 namespace {
 
@@ -52,14 +62,28 @@ std::expected<void, std::string> write_file_atomic(
                 std::format("failed writing {}", temporary.string()));
         }
     }
-    std::filesystem::remove(path, error);
     error.clear();
+#ifdef _WIN32
+    // Replace atomically (no window where the destination is missing) and
+    // flush the rename to disk.
+    const BOOL replaced =
+        MoveFileExW(temporary.wstring().c_str(), path.wstring().c_str(),
+                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    if (!replaced) {
+        const unsigned long code = GetLastError();
+        std::filesystem::remove(temporary, error);
+        return std::unexpected(
+            std::format("cannot replace {}: Windows error {}", path.string(),
+                        code));
+    }
+#else
     std::filesystem::rename(temporary, path, error);
     if (error) {
         std::filesystem::remove(temporary);
         return std::unexpected(std::format("cannot replace {}: {}",
                                            path.string(), error.message()));
     }
+#endif
     return {};
 }
 
