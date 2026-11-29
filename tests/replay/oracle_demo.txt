@@ -1,0 +1,16 @@
+# Walk from the village start to the Oracle and trigger the exec demo.
+confirm
+confirm
+confirm
+confirm
+left
+left
+left
+left
+up
+confirm
+confirm
+confirm
+confirm
+# dismiss the panel, read the verdict, and finish the script
+confirm

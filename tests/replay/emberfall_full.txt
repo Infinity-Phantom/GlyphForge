@@ -1,0 +1,104 @@
+# Emberfall end-to-end replay (run with --seed 7 --trust).
+# One action per line; comments and blank lines are ignored.
+# 1-4: new game + intro narration
+confirm
+confirm
+confirm
+confirm
+# 5-8: walk north to the plaza, 9: step beside Elder Maeve
+up
+up
+up
+up
+left
+# 10-16: elder dialogue, choice (accept), quest granted
+confirm
+confirm
+confirm
+confirm
+confirm
+confirm
+confirm
+# 17-22: to the north gate; the gate trigger warps to the forest
+right
+up
+up
+up
+up
+up
+# 23-25: forest trail to the boar ambush
+up
+up
+up
+# 26-30: boar dialogue/battle (two attacks), victory, aftermath
+confirm
+confirm
+confirm
+confirm
+confirm
+# 31-39: north to the ruins entrance
+up
+up
+up
+up
+up
+up
+up
+up
+up
+# 40-48: processional way up to the Warden
+up
+up
+up
+up
+up
+up
+up
+up
+up
+# 49-57: Warden dialogue/battle, victory, two aftermath lines
+confirm
+confirm
+confirm
+confirm
+confirm
+confirm
+confirm
+confirm
+confirm
+# 58-67: back down to the ruins exit
+down
+down
+down
+down
+down
+down
+down
+down
+down
+down
+# 68-80: through the forest to the village exit
+down
+down
+down
+down
+down
+down
+down
+down
+down
+down
+down
+down
+down
+# 81-85: to Elder Maeve and face her
+down
+down
+down
+down
+left
+# 86-89: final dialogue, ending, return to title
+confirm
+confirm
+confirm
+confirm

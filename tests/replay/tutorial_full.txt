@@ -1,0 +1,35 @@
+# Tutorial end-to-end replay (run with --seed 3).
+# 1-4: new game + intro narration
+confirm
+confirm
+confirm
+confirm
+# 5-8: walk to the Guide and talk
+up
+up
+right
+confirm
+# 9-12: guide dialogue, choice (fight the slime), hint lines
+confirm
+confirm
+confirm
+confirm
+# 13-15: north and west into the tall grass
+up
+up
+left
+# 16-20: slime dialogue, battle, victory, return-to-guide prompt
+confirm
+confirm
+confirm
+confirm
+confirm
+# 21-24: back to the Guide and talk
+down
+down
+right
+confirm
+# 25-27: closing dialogue, ending, return to title
+confirm
+confirm
+confirm

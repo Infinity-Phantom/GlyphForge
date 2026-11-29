@@ -1,0 +1,18 @@
+# Build output
+/build/
+/bin/
+/obj/
+*.exe
+*.o
+*.obj
+*.a
+*.pdb
+
+# Runtime state
+/saves/
+*.log
+*.tmp
+
+# Local / coordination scratch
+/.coord/
+/tests/tmp/
