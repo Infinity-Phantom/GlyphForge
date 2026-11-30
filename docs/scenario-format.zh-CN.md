@@ -732,7 +732,7 @@ GlyphForge 1.1.0 scenario check
   music    : 5
   items    : 8
   enemies  : 3
-  skills   : 8
+  skills   : 9
   classes  : 2
   actors   : 1
   achieves : 4

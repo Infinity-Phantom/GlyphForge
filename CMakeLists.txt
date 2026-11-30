@@ -30,7 +30,7 @@ endif()
 file(GLOB GF_TEST_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.cpp"
 )
-list(REMOVE_ITEM GF_TEST_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/tests/main.cpp")
+list(REMOVE_ITEM GF_TEST_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/tests/main.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/tests/framework.cpp")
 
 add_executable(glyphforge_tests tests/main.cpp tests/framework.cpp
     ${GF_TEST_SOURCES} ${GF_LIBRARY_SOURCES})
