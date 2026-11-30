@@ -1,0 +1,43 @@
+# scripts/merchant.gfs
+# A script-authored shop: the classic "if gold >= N" pattern.
+# 1.1: Dell now also sells equipment, and buying a weapon equips it at once
+# with the "equip" script command.
+
+say "Merchant Dell" "Draughts! And now, honest Emberfall iron!"
+
+if gold >= 45
+    choice "What will it be?"
+        option "Iron Sword (45 gold)" -> buy_sword
+        option "Potion (20 gold)" -> buy_potion
+        option "Maybe later." -> leave_shop
+    endchoice
+    jump leave_shop
+elif gold >= 20
+    choice "Buy a Potion for 20 gold?"
+        option "Yes, please." -> buy_potion
+        option "Maybe later." -> leave_shop
+    endchoice
+    jump leave_shop
+else
+    say "Merchant Dell" "You look light in the purse, friend. Come back with 20 gold."
+end
+return
+
+::buy_sword
+set gold = gold - 45
+give iron_sword 1
+equip iron_sword
+notify "Bought and equipped: Iron Sword."
+say "Merchant Dell" "A fine edge. Mind the balance."
+return
+
+::buy_potion
+set gold = gold - 20
+give potion 1
+notify "Bought: Potion x1"
+say "Merchant Dell" "A fine choice. Mind the cork."
+return
+
+::leave_shop
+say "Merchant Dell" "The hearth keeps the cold out. Mostly."
+return

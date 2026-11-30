@@ -1,0 +1,56 @@
+# scripts/elder.gfs
+# Elder Maeve: the quest giver, and the ending once the Ember Shard is returned.
+#
+# 1.1: accepting the quest also grants a skill point (press K to spend it) and
+# the class chosen on the class-select screen decides your starting skill.
+
+# Already finished? A short epilogue line.
+if flag.quest_done
+    say "Elder Maeve" "The hearths burn again because of you, wanderer."
+    return
+end
+
+# The Warden is defeated and the shard is carried: reward the player and end.
+if flag.warden_defeated
+    say "Elder Maeve" "You return! I can feel the Ember Shard's warmth from here."
+    take ember_shard 1
+    set gold = gold + 50
+    give greater_potion 2
+    set flag.quest_done = true
+    notify "Reward: 50 gold and 2 Greater Potions."
+    say "Elder Maeve" "Take this coin and these draughts. You have earned far more."
+    music title
+    end_game "The Ember Shard glows in Elder Maeve's hands.\n\nFor the first time in years the hearths of Emberfall burn bright.\n\nThank you for playing Emberfall."
+end
+
+# The quest was accepted earlier but is not finished yet.
+if flag.quest_started
+    say "Elder Maeve" "The Ember Shard lies in the Sunken Ruins, north through the Ashen Woods."
+    say "Elder Maeve" "The pass gate is open. Spend your skill points before you go."
+    return
+end
+
+# First meeting: the quest pitch and the accept / decline choice.
+say "Elder Maeve" "Ah, a wanderer. Emberfall has little to offer these days but warm words."
+say "Elder Maeve" "Long ago the Ember Shard kept our hearths lit. The Warden stole it into the Sunken Ruins."
+say "Elder Maeve" "Without it this village will not survive the winter."
+choice "Will you retrieve the Ember Shard from the ruins?"
+    option "I will find the Ember Shard." -> accept_quest
+    option "I am not ready yet." -> decline_quest
+endchoice
+jump decline_quest
+
+::accept_quest
+set flag.quest_started = true
+set flag.gate_open = true
+give potion 1
+gain_skill_points 1
+set gold = gold + 10
+notify "Quest started. Press K to spend your skill points."
+say "Elder Maeve" "Then take this potion, a little coin and a point of insight. The old pass gate is open now."
+say "Elder Maeve" "Go north through the Ashen Woods. A young mage named Lyra went ahead of you. And come back alive."
+return
+
+::decline_quest
+say "Elder Maeve" "I understand. The woods are cruel. Come back when your heart is ready."
+return

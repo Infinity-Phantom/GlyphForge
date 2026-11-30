@@ -1,0 +1,47 @@
+# scripts/ruins_boss.gfs
+# The Warden guards the Ember Shard. The map trigger is repeatable so a player
+# who is defeated can walk back and try again; the flag stops the fight after a
+# win. A flee leaves the Warden alive, so the player can return later.
+#
+# 1.1: Lyra joins the party here with "join lyra", making the boss fight a
+# three-versus-three tactical battle (player + Lyra vs Warden + two wisps).
+
+if flag.warden_defeated
+    say "Only ash and a cold wind remain where the Warden stood."
+    return
+end
+
+if not flag.lyra_joined
+    set flag.lyra_joined = true
+    say "A young mage in a scorched cloak steps out from behind a fallen pillar."
+    say "Lyra" "You are the one from the village? Good. The Warden took my master's shard."
+    say "Lyra" "My fire is yours. Let us take it back together."
+    join lyra
+end
+
+music battle
+say "Warden" "A hundred winters I have kept this shard from the sun. Turn back."
+battle warden_fight
+
+if battle.result == "defeat"
+    warp village 12 9 up
+    heal 999
+    music village
+    notify "The Warden's blow knocks you back to Emberfall."
+    say "Elder Maeve" "You are alive. The shard can wait. Rest first."
+elif battle.result == "flee"
+    say "You slip back into the dark corridor. The Warden laughs behind you."
+    music ruins
+else
+    give ember_shard 1
+    give ember_amulet 1
+    equip ember_amulet
+    set flag.warden_defeated = true
+    set flag.ember_shard_taken = true
+    achievement warden_felled
+    notify "You claim the Ember Shard!"
+    say "The Warden crumbles to ash. The Ember Shard hums in the dark."
+    say "Lyra" "It is warm. Take it home. I will follow the ash trail south."
+    say "Carry the shard back to Elder Maeve in Emberfall."
+    music ruins
+end

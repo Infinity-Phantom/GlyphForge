@@ -1,0 +1,27 @@
+# scripts/forest_battle.gfs
+# One-time encounter on the forest trail (the map trigger has "once": true).
+# 1.1: the boar is a tactical encounter (encounters.boar_ambush) with terrain
+# and custom AI rules instead of a 1.0 single-enemy fight.
+# Defeat is not a game over: the player is sent home and healed.
+
+music battle
+say "A scarred Ashen Boar bursts out of the bracken!"
+battle boar_ambush
+
+if battle.result == "defeat"
+    warp village 12 9 up
+    heal 999
+    music village
+    notify "You wake in Emberfall. Elder Maeve tends your wounds."
+    say "Elder Maeve" "The woods sent you back. Rest, then try the pass again."
+elif battle.result == "flee"
+    notify "You slip away through the ash."
+    music forest
+else
+    set flag.boar_defeated = true
+    achievement boar_slayer
+    give potion 1
+    notify "The boar flees into the ash. The trail north is clear."
+    say "The trail north is clear now."
+    music forest
+end

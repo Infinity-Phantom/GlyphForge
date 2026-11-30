@@ -1,0 +1,231 @@
+{
+  "format": 1,
+  "id": "tutorial",
+  "title": "First Steps",
+  "subtitle": "A GlyphForge tutorial",
+  "author": "GlyphForge Team",
+  "version": "1.1.0",
+  "description": "A tiny garden that teaches movement, skills, equipment, achievements and a two-enemy tactical battle. Its script comments explain how a scenario is authored.",
+  "language": "en",
+  "theme": "light",
+  "start": { "map": "garden", "x": 4, "y": 6, "facing": "up" },
+  "player": {
+    "name": "Apprentice",
+    "glyph": "@",
+    "level": 1,
+    "hp": 40,
+    "mp": 10,
+    "atk": 6,
+    "def": 2,
+    "gold": 5,
+    "xp": 0,
+    "speed": 5,
+    "class": "gardener",
+    "skill_points": 1,
+    "skills": [],
+    "equipment": { "weapon": "wooden_trowel" },
+    "items": { "potion": 1 }
+  },
+  "items": [
+    {
+      "id": "potion",
+      "name": "Potion",
+      "glyph": "!",
+      "color": "#a02020",
+      "description": "A simple garden draught. Restores 25 HP.",
+      "price": 20,
+      "kind": "heal",
+      "amount": 25
+    },
+    {
+      "id": "wooden_trowel",
+      "name": "Wooden Trowel",
+      "glyph": "/",
+      "color": "#806000",
+      "description": "Your first tool. +1 attack while equipped.",
+      "price": 10,
+      "kind": "weapon",
+      "bonus_atk": 1
+    },
+    {
+      "id": "sun_hat",
+      "name": "Sun Hat",
+      "glyph": "[",
+      "color": "#c08020",
+      "description": "A broad straw hat. +1 defense while equipped.",
+      "price": 15,
+      "kind": "armor",
+      "bonus_def": 1
+    }
+  ],
+  "skills": [
+    {
+      "id": "thorn",
+      "name": "Thorn",
+      "glyph": "*",
+      "color": "#207020",
+      "description": "A thrown thorn. Strikes a foe up to two tiles away.",
+      "kind": "active",
+      "target": "enemy",
+      "shape": "single",
+      "range": 2,
+      "area": 0,
+      "power": 3,
+      "mp": 1,
+      "cooldown": 0,
+      "level": 1,
+      "cost": 1
+    },
+    {
+      "id": "heal_leaf",
+      "name": "Healing Leaf",
+      "glyph": "+",
+      "color": "#208020",
+      "description": "Chew a leaf to restore 10 HP.",
+      "kind": "active",
+      "target": "self",
+      "shape": "single",
+      "range": 1,
+      "area": 0,
+      "power": 10,
+      "mp": 4,
+      "cooldown": 1,
+      "level": 1,
+      "cost": 1,
+      "requires": ["thorn"]
+    }
+  ],
+  "classes": [
+    {
+      "id": "gardener",
+      "name": "Gardener",
+      "glyph": "G",
+      "color": "#207020",
+      "description": "A patient apprentice of the garden: sturdy, and able to strike from two tiles away.",
+      "bonus_hp": 5,
+      "bonus_mp": 10,
+      "bonus_atk": 1,
+      "bonus_def": 2,
+      "bonus_speed": 1,
+      "growth_hp": 5,
+      "growth_mp": 4,
+      "growth_atk": 1,
+      "growth_def": 1,
+      "growth_speed": 0,
+      "move": 3,
+      "range": 2,
+      "skills": ["thorn"]
+    }
+  ],
+  "achievements": [
+    {
+      "id": "first_steps",
+      "name": "First Steps",
+      "glyph": "*",
+      "color": "#806000",
+      "description": "Arrive in the First Steps garden."
+    },
+    {
+      "id": "flower_picker",
+      "name": "Flower Picker",
+      "glyph": "!",
+      "color": "#208020",
+      "description": "Find the sun hat in the flowerbed.",
+      "parent": "first_steps"
+    },
+    {
+      "id": "slime_whisperer",
+      "name": "Slime Whisperer",
+      "glyph": "s",
+      "color": "#a02020",
+      "description": "Clear the tall grass of slimes.",
+      "parent": "first_steps"
+    }
+  ],
+  "actors": [],
+  "party": [],
+  "enemies": [
+    {
+      "id": "slime",
+      "name": "Garden Slime",
+      "glyph": "s",
+      "color": "#40a040",
+      "hp": 12,
+      "mp": 0,
+      "atk": 3,
+      "def": 1,
+      "speed": 3,
+      "move": 3,
+      "range": 1,
+      "xp": 5,
+      "gold": 3,
+      "ai": [
+        { "when": "distance > 1", "action": "move", "target": "nearest" },
+        { "action": "attack", "target": "nearest" }
+      ],
+      "drops": [{ "item": "potion", "chance": 0.5 }]
+    }
+  ],
+  "encounters": [
+    {
+      "id": "slime_pair",
+      "name": "Slime Pair",
+      "enemies": ["slime", "slime"],
+      "allies": [],
+      "can_flee": true,
+      "escape_distance": 7,
+      "terrain": [
+        "..............",
+        "..............",
+        "..............",
+        "..............",
+        "..............",
+        "..............",
+        "..............",
+        ".............."
+      ]
+    }
+  ],
+  "music": {
+    "garden": "music/garden.wav"
+  },
+  "ui": {
+    "borders": "single",
+    "map_frame": "single",
+    "dialogue_position": "bottom",
+    "show_hud": true,
+    "show_hints": true,
+    "show_playtime": true,
+    "cursor_glyph": "*",
+    "title_art": [
+      " F I R S T   S T E P S ",
+      " a gentle GlyphForge tutorial "
+    ],
+    "palette": {
+      "text": "#202020",
+      "dim": "#606060",
+      "border": "#405060",
+      "panel": "#f0f0e8",
+      "title": "#206030",
+      "accent": "#2060a0",
+      "player": "#202020",
+      "npc": "#205020",
+      "enemy": "#a02020",
+      "item": "#806000",
+      "hp": "#208020",
+      "mp": "#2040a0",
+      "gold": "#806000",
+      "damage": "#c02020",
+      "heal": "#208020",
+      "dialogue": "#202020",
+      "speaker": "#206030",
+      "toast": "#a05000",
+      "cursor": "#a03000",
+      "map_bg": "#f8f8f0",
+      "range": "#80a0d0",
+      "area": "#d08080",
+      "grid": "#909080"
+    }
+  },
+  "credits": "Made with GlyphForge."
+}

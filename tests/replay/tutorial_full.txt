@@ -1,0 +1,46 @@
+# Tutorial end-to-end replay (run with --seed 3).
+# One action per line; comments and blank lines are ignored.
+# This tutorial has a single class, so New Game starts immediately.
+#
+# 1-6: new game + five intro narration lines (the last Confirm ends the script)
+confirm
+confirm
+confirm
+confirm
+confirm
+confirm
+# 7-9: walk to the Guide and talk
+up
+up
+right
+# 10-14: guide dialogue: welcome, choice (fight), two teaching lines
+confirm
+confirm
+confirm
+confirm
+confirm
+# 15-17: north and west into the tall grass (the trigger starts the encounter)
+up
+up
+left
+# 18-24: encounter intro line, then the tactical battle.
+# Per player turn: Enter (skip move -> action menu), Enter (Attack -> target),
+# Enter (confirm target). Two rounds clear the Slime Pair.
+confirm
+confirm
+confirm
+confirm
+confirm
+confirm
+confirm
+# 25: post-battle line ("Return to the Guide...")
+confirm
+# 26-28: back to the Guide and talk
+down
+down
+right
+# 29-32: two closing lines, the ending screen, and back to the title
+confirm
+confirm
+confirm
+confirm

@@ -1,0 +1,25 @@
+# scripts/oracle.gfs
+# Demonstrates the DANGEROUS "exec" permission. game.json declares
+#   "permissions": { "exec": true }
+# so the engine asks the player for consent before this can run.
+#
+# "echo" exists both in cmd.exe and in /bin/sh, so the same command is safe on
+# every platform; the os branch below is shown for authors who need it.
+# If the player denies the permission, exec.exit becomes -1 and the script
+# simply falls through to the (harmless) else branch. Gameplay continues.
+
+say "Oracle" "I listen to the old machines that sleep beneath the ash."
+say "Oracle" "You walk the realm of {os}, little wanderer."
+
+if os == "windows"
+    exec "echo Hello from Emberfall!"
+else
+    exec "echo Hello from Emberfall!"
+end
+
+if exec.exit == 0
+    say "Oracle" "The machine answered: Hello from Emberfall!"
+else
+    notify "The Oracle's machine stays silent."
+    say "Oracle" "No matter. The words are not for everyone. Walk on."
+end

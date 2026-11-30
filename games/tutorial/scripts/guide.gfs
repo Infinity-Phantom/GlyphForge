@@ -1,0 +1,36 @@
+# scripts/guide.gfs
+# The tutorial's only NPC. She explains the basics, then ends the lesson once
+# the slimes in the tall grass have been beaten.
+#
+# Syntax used here:
+#   say "Speaker" "text"        show a speech line
+#   choice "prompt" ... endchoice   ask the player a question
+#   option "Label" -> label     jump to a label if the option is chosen
+#   if / else / end             conditional block
+#   end_game "message"          show the ending screen
+#
+# 1.1: the lesson also covers tactical battles (move phase then action phase),
+# skills (K), equipment (E) and achievements (Y).
+
+if flag.slime_beaten
+    say "Guide" "You talked, chose, fought and found."
+    say "Guide" "That is the whole shape of a GlyphForge scenario. Go and build one."
+    end_game "Tutorial complete!\n\nYou talked, chose, fought and found.\n\nOpen Emberfall for a longer story."
+end
+
+say "Guide" "Welcome, apprentice. Every GlyphForge tale begins in a garden like this."
+choice "Will you try the tall grass to the north?"
+    option "I will fight the slimes." -> brave
+    option "How does this work?" -> hint
+endchoice
+jump hint
+
+::brave
+say "Guide" "Walk north into the tall grass. Battles are tactical now: first you move, then you act."
+say "Guide" "Pick Attack with Enter, then pick the nearest slime and press Enter again. Press K to study your Thorn skill."
+return
+
+::hint
+say "Guide" "Arrow keys or a mouse click move you. In battle the arrows pick a tile; Enter confirms."
+say "Guide" "Your class gives you the Thorn skill (K), and your trowel is already equipped (E). A sun hat waits in the flowerbed."
+return

@@ -1,0 +1,10 @@
+# scripts/guard.gfs
+# The gate guard explains why the north pass is closed, and reacts to the quest.
+
+if flag.gate_open
+    say "Gate Guard" "The old gate is open. The woods are restless tonight, friend."
+    say "Gate Guard" "A wisp swarm has been drifting around the ruins. Keep your mage close."
+else
+    say "Gate Guard" "The north pass is barred with elder-iron."
+    say "Gate Guard" "Only Elder Maeve can unbar it. She waits in the plaza."
+end

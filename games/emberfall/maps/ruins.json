@@ -1,0 +1,37 @@
+{
+  "format": 1,
+  "id": "ruins",
+  "name": "Sunken Ruins",
+  "music": "ruins",
+  "legend": {
+    "#": { "glyph": "█", "solid": true, "name": "Ruined wall", "fg": "#6a5a4a", "bg": "#141010" },
+    ".": { "glyph": "·", "solid": false, "name": "Dust and rubble", "fg": "#8a7a60", "bg": "#161210" },
+    "=": { "glyph": "=", "solid": false, "name": "Processional way", "fg": "#d0b080", "bg": "#1c160e" },
+    "P": { "glyph": "│", "solid": true, "name": "Broken pillar", "fg": "#a09070", "bg": "#181410" },
+    "*": { "glyph": "✽", "solid": false, "name": "Ember moss", "fg": "#ffb060", "bg": "#1c1410" }
+  },
+  "tiles": [
+    "#####################",
+    "#....*..............#",
+    "#..P...........P....#",
+    "#.........=.........#",
+    "#..P......=......P..#",
+    "#.........=.........#",
+    "#....P....=....P....#",
+    "#.........=.........#",
+    "#..#......=......#..#",
+    "#..#......=......#..#",
+    "#.........=.........#",
+    "#..P......=......P..#",
+    "#.........=.........#",
+    "#.........=.........#",
+    "##########=##########"
+  ],
+  "exits": [
+    { "x": 10, "y": 14, "to": "forest", "tx": 8, "ty": 1, "facing": "down" }
+  ],
+  "npcs": [],
+  "triggers": [
+    { "id": "warden_guard", "x": 10, "y": 4, "mode": "enter", "once": false, "script": "scripts/ruins_boss.gfs" }
+  ]
+}

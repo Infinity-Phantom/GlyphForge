@@ -1,0 +1,56 @@
+// GlyphForge uninstaller resources: icon + version information.
+//
+// Keep the version macros in sync with src/version.hpp (checked by
+// tests/test_packaging.cpp).
+#if !defined(GF_VERSION_MAJOR)
+#define GF_VERSION_MAJOR 1
+#endif
+#if !defined(GF_VERSION_MINOR)
+#define GF_VERSION_MINOR 1
+#endif
+#if !defined(GF_VERSION_PATCH)
+#define GF_VERSION_PATCH 0
+#endif
+#if !defined(GF_VERSION_BUILD)
+#define GF_VERSION_BUILD 0
+#endif
+#if !defined(GF_FILE_VERSION_STRING)
+#define GF_FILE_VERSION_STRING "1.1.0.0"
+#endif
+#if !defined(GF_PRODUCT_NAME)
+#define GF_PRODUCT_NAME "GlyphForge"
+#endif
+#if !defined(GF_COMPANY_NAME)
+#define GF_COMPANY_NAME "Infinity-Phantom"
+#endif
+
+1 ICON "glyphforge.ico"
+
+1 VERSIONINFO
+FILEVERSION GF_VERSION_MAJOR,GF_VERSION_MINOR,GF_VERSION_PATCH,GF_VERSION_BUILD
+PRODUCTVERSION GF_VERSION_MAJOR,GF_VERSION_MINOR,GF_VERSION_PATCH,GF_VERSION_BUILD
+FILEFLAGSMASK 0x3FL
+FILEFLAGS 0x0L
+FILEOS 0x40004L
+FILETYPE 0x1L
+FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", GF_COMPANY_NAME
+            VALUE "FileDescription", "GlyphForge Uninstaller"
+            VALUE "FileVersion", GF_FILE_VERSION_STRING
+            VALUE "InternalName", "GlyphForgeUninstall"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Infinity-Phantom"
+            VALUE "OriginalFilename", "GlyphForgeUninstall.exe"
+            VALUE "ProductName", GF_PRODUCT_NAME
+            VALUE "ProductVersion", GF_FILE_VERSION_STRING
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

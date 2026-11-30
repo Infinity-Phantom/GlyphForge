@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "id": "forest",
+  "name": "Ashen Woods",
+  "music": "forest",
+  "legend": {
+    "#": { "glyph": "█", "solid": true, "name": "Thorn wall", "fg": "#5a3a3a", "bg": "#140c0c" },
+    ".": { "glyph": "·", "solid": false, "name": "Ash-covered ground", "fg": "#8a8070", "bg": "#16140f" },
+    "=": { "glyph": "=", "solid": false, "name": "Forest trail", "fg": "#c0a070", "bg": "#1a1810" },
+    "T": { "glyph": "▓", "solid": true, "name": "Dead pine", "fg": "#4a4a3a", "bg": "#0e0e0a" },
+    "*": { "glyph": "✽", "solid": false, "name": "Ash bloom", "fg": "#b080c0", "bg": "#16101a" }
+  },
+  "tiles": [
+    "########=################",
+    "#.......=...............#",
+    "#..T....=.....T.........#",
+    "#.......=.....*.........#",
+    "#....T..=...........T...#",
+    "#.......=...............#",
+    "#..===..=.....T.........#",
+    "#.......=...............#",
+    "#.......=...............#",
+    "#.......=...............#",
+    "#..T....=.....T.........#",
+    "#.......=...............#",
+    "#.......=...............#",
+    "#.......=...............#",
+    "########=################"
+  ],
+  "exits": [
+    { "x": 8, "y": 0, "to": "ruins", "tx": 10, "ty": 13, "facing": "up" },
+    { "x": 8, "y": 14, "to": "village", "tx": 12, "ty": 1, "facing": "down" }
+  ],
+  "npcs": [],
+  "triggers": [
+    { "id": "boar_ambush", "x": 8, "y": 9, "mode": "enter", "once": true, "script": "scripts/forest_battle.gfs" },
+    { "id": "root_cache", "x": 4, "y": 6, "mode": "enter", "once": true, "script": "scripts/forest_cache.gfs" }
+  ]
+}

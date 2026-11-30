@@ -1,0 +1,20 @@
+# scripts/garden_enter.gfs
+# Map "on_enter" hook: the map files can name a script that runs whenever the
+# map becomes active through normal movement. flag.intro_seen makes it run only
+# on the very first visit.
+#
+# The tutorial also demonstrates the 1.1 controls and the root achievement.
+
+if flag.intro_seen
+    return
+end
+
+set flag.intro_seen = true
+music garden
+achievement first_steps
+
+say "Narrator" "Welcome to the First Steps garden."
+say "Narrator" "Everything in a GlyphForge scenario is data: maps, scripts, music, and a manifest."
+say "Narrator" "Walk with the arrow keys, or click a tile to walk there by itself. Esc opens the menu."
+say "Narrator" "E opens your pack and equipment, K the skill tree, Y the achievements."
+say "Narrator" "Talk to the Guide, then walk north into the tall grass."
