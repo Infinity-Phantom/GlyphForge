@@ -44,6 +44,12 @@ public:
     virtual ~EvalContext() = default;
     virtual Value get_variable(std::string_view path) const = 0;
     virtual void set_variable(std::string_view path, const Value& value) = 0;
+    // Used by the random(min, max) expression function. Session overrides it
+    // with its seeded RNG; the default keeps tests deterministic.
+    virtual std::int64_t random_int(std::int64_t /*minimum*/,
+                                    std::int64_t /*maximum*/) const {
+        return 0;
+    }
 };
 
 // Parses an expression. `source` is a single-line expression; errors mention a
@@ -87,6 +93,14 @@ enum class Op : std::uint8_t {
     Exec,
     ReadFile,
     WriteFile,
+    Achievement,
+    SetClass,
+    LearnSkill,
+    GainSkillPoints,
+    Equip,
+    Unequip,
+    Join,
+    Leave,
     // internal control flow
     IfFalse,
     Goto,

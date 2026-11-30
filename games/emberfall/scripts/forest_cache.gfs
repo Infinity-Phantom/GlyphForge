@@ -1,8 +1,14 @@
 # scripts/forest_cache.gfs
 # A one-time pickup trigger hidden along a side trail (the map trigger has
 # "once": true). Enter triggers fire when the player steps onto the tile.
+#
+# 1.1 note: this is where the hidden Ash Walker achievement lives, and the
+# ash cloak is equipped straight from the script with "equip".
 
 say "You push aside the ash-caked roots and find a leather pouch."
-give potion 1
-notify "Found: Potion x1"
+give greater_potion 1
+give ash_cloak 1
+equip ash_cloak
+achievement ash_walker
+notify "Found: Greater Potion x1 and an Ash Cloak (equipped)."
 set flag.forest_cache_found = true

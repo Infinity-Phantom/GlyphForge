@@ -1,0 +1,28 @@
+# Emberfall 1.1 UI tour: shows the class select, the inventory/equipment screen
+# (E, unequip/equip the starting sword), the skill tree (K) and the achievement
+# tree (Y). Ends back in the explore state in the village.
+# Run with: glyphforge games/emberfall.zip --replay tests/replay/ui_tour_emberfall.txt --seed 7
+#
+# 1-2: New Game -> class select -> Warrior
+confirm
+confirm
+# 3-6: intro narration
+confirm
+confirm
+confirm
+confirm
+# 7-9: Inventory: select the Rusty Sword, unequip it, equip it again
+inventory
+down
+confirm
+confirm
+# 10: close the inventory
+cancel
+# 11-13: Skill tree: move the cursor and close
+skills
+down
+cancel
+# 14-16: Achievement tree: move the cursor and close
+achievements
+down
+cancel

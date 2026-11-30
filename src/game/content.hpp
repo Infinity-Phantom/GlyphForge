@@ -24,16 +24,132 @@ std::string_view facing_name(Facing facing);
 int facing_dx(Facing facing);
 int facing_dy(Facing facing);
 
-struct ItemDef {
-    enum class Kind { Heal, Mana, Key };
+// ---------------------------------------------------------------------------
+// Items and equipment
+// ---------------------------------------------------------------------------
 
+enum class ItemKind { Heal, Mana, Key, Weapon, Armor, Accessory };
+enum class EquipSlot { Weapon, Armor, Accessory };
+
+std::optional<ItemKind> parse_item_kind(std::string_view text);
+std::string_view item_kind_name(ItemKind kind);
+std::optional<EquipSlot> parse_equip_slot(std::string_view text);
+std::string_view equip_slot_name(EquipSlot slot);
+
+struct ItemDef {
     std::string id;
     std::string name;
     std::string glyph = "!";
+    std::string color; // "#rrggbb", optional
     std::string description;
     int price = 0;
-    Kind kind = Kind::Key;
-    int amount = 0;
+    ItemKind kind = ItemKind::Key;
+    int amount = 0; // heal/mana amount
+    // Equipment stat bonuses (weapon/armor/accessory).
+    int bonus_hp = 0;
+    int bonus_mp = 0;
+    int bonus_atk = 0;
+    int bonus_def = 0;
+    int bonus_speed = 0;
+    std::vector<std::string> skills; // skills granted while equipped
+
+    bool is_equipment() const;
+    std::optional<EquipSlot> slot() const;
+    bool consumable() const;
+};
+
+// ---------------------------------------------------------------------------
+// Skills, classes, achievements, actors
+// ---------------------------------------------------------------------------
+
+struct SkillDef {
+    enum class Kind { Active, Passive };
+    enum class Target { Enemy, Ally, Self, Tile };
+    enum class Shape { Single, Radius, Line, Cross };
+
+    std::string id;
+    std::string name;
+    std::string glyph = "*";
+    std::string color;
+    std::string description;
+    Kind kind = Kind::Active;
+    Target target = Target::Enemy;
+    Shape shape = Shape::Single;
+    int range = 1;
+    int area = 0;     // radius/line/cross size
+    int power = 0;    // added to attack when resolving damage
+    int mp = 0;       // MP cost in battle
+    int cooldown = 0; // rounds between uses
+    int level = 1;    // required player level to learn
+    int cost = 1;     // skill points
+    std::vector<std::string> prerequisites;
+    // Passive bonuses applied while learned.
+    int bonus_hp = 0;
+    int bonus_mp = 0;
+    int bonus_atk = 0;
+    int bonus_def = 0;
+    int bonus_speed = 0;
+};
+
+struct ClassDef {
+    std::string id;
+    std::string name;
+    std::string glyph = "?";
+    std::string color;
+    std::string description;
+    // Bonuses added over the player's base stats.
+    int bonus_hp = 0;
+    int bonus_mp = 0;
+    int bonus_atk = 0;
+    int bonus_def = 0;
+    int bonus_speed = 0;
+    // Per-level growth.
+    int growth_hp = 8;
+    int growth_mp = 4;
+    int growth_atk = 2;
+    int growth_def = 1;
+    int growth_speed = 0;
+    int move = 3;  // battle movement budget
+    int range = 1; // basic attack range
+    std::vector<std::string> skills; // starting skills
+};
+
+struct AchievementDef {
+    std::string id;
+    std::string name;
+    std::string glyph = "*";
+    std::string color;
+    std::string description;
+    std::string parent; // empty = root
+    bool hidden = false;
+};
+
+struct ActorDef {
+    std::string id;
+    std::string name;
+    std::string glyph = "?";
+    std::string color;
+    std::string class_id;
+    std::string description;
+    int level = 1;
+    int hp = 30;
+    int mp = 0;
+    int atk = 4;
+    int def = 2;
+    int speed = 5;
+    std::vector<std::string> skills;
+};
+
+// ---------------------------------------------------------------------------
+// Enemies and encounters
+// ---------------------------------------------------------------------------
+
+struct AiRule {
+    std::string when;   // optional expression, empty = always
+    std::string action; // attack|skill|move|flee|wait
+    std::string target; // nearest|weakest|random|self
+    std::string skill;
+    int priority = 0;
 };
 
 struct EnemyDef {
@@ -45,13 +161,35 @@ struct EnemyDef {
     std::string id;
     std::string name;
     std::string glyph = "?";
+    std::string color;
     int hp = 0;
     int atk = 0;
     int def = 0;
+    int mp = 0;
+    int speed = 4;
+    int move = 3;
+    int range = 1;
     int xp = 0;
     int gold = 0;
+    std::vector<std::string> skills;
+    std::vector<AiRule> ai;
     std::vector<Drop> drops;
 };
+
+struct EncounterDef {
+    std::string id;
+    std::string name;
+    std::string music;
+    std::vector<std::string> enemies;
+    std::vector<std::string> allies; // additional actor ids (beyond party)
+    bool can_flee = true;
+    int escape_distance = 7;
+    std::vector<std::string> terrain; // optional rows, '#' solid, '.' floor
+};
+
+// ---------------------------------------------------------------------------
+// Player, maps, UI
+// ---------------------------------------------------------------------------
 
 struct PlayerDef {
     std::string name = "Wanderer";
@@ -63,6 +201,11 @@ struct PlayerDef {
     int def = 4;
     int gold = 0;
     int xp = 0;
+    int speed = 5;
+    std::string class_id;
+    int skill_points = 0;
+    std::vector<std::string> skills;
+    std::map<std::string, std::string, std::less<>> starting_equipment;
     std::vector<std::pair<std::string, int>> items;
 };
 
@@ -84,6 +227,7 @@ struct NpcDef {
     std::string id;
     std::string name;
     std::string glyph = "?";
+    std::string color;
     int x = 0;
     int y = 0;
     Facing facing = Facing::Down;
@@ -106,6 +250,8 @@ struct TileDef {
     std::string glyph = " ";
     bool solid = false;
     std::string name;
+    std::string fg; // optional "#rrggbb"
+    std::string bg;
 };
 
 struct MapDef {
@@ -130,6 +276,20 @@ struct MapDef {
     const ExitDef* exit_at(int x, int y) const;
 };
 
+// Scenario-defined UI customization. All fields optional; defaults reproduce
+// the monochrome 1.0 look.
+struct UiConfig {
+    std::string borders = "single";          // single|double|none
+    std::string map_frame = "none";          // none|single|double
+    std::string dialogue_position = "bottom"; // bottom|top
+    bool show_hud = true;
+    bool show_hints = true;
+    bool show_playtime = true;
+    std::string cursor_glyph = "+";
+    std::vector<std::string> title_art; // replaces the default title logo
+    std::map<std::string, std::string, std::less<>> palette; // role -> #rrggbb
+};
+
 struct Permissions {
     enum class Files { None, Read, Write };
 
@@ -148,7 +308,8 @@ struct Manifest {
     std::string author;
     std::string version;
     std::string description;
-    std::string theme; // "dark" or "light"
+    std::string language; // content language metadata (en/zh/ja/...)
+    std::string theme;    // "dark" or "light"
     std::string credits;
     std::string start_map;
     int start_x = 0;
@@ -157,7 +318,14 @@ struct Manifest {
     PlayerDef player;
     std::vector<ItemDef> items;
     std::vector<EnemyDef> enemies;
+    std::vector<SkillDef> skills;
+    std::vector<ClassDef> classes;
+    std::vector<AchievementDef> achievements;
+    std::vector<ActorDef> actors;
+    std::vector<std::string> party;
+    std::vector<EncounterDef> encounters;
     std::vector<MusicDef> music;
+    UiConfig ui;
     Permissions permissions;
 };
 
@@ -178,6 +346,11 @@ public:
     const MapDef& start_map() const;
     const ItemDef* find_item(std::string_view id) const;
     const EnemyDef* find_enemy(std::string_view id) const;
+    const SkillDef* find_skill(std::string_view id) const;
+    const ClassDef* find_class(std::string_view id) const;
+    const AchievementDef* find_achievement(std::string_view id) const;
+    const ActorDef* find_actor(std::string_view id) const;
+    const EncounterDef* find_encounter(std::string_view id) const;
     const MusicDef* find_music(std::string_view name) const;
 
     // Script sources, keyed by package path (e.g. "scripts/elder.gfs").
@@ -205,6 +378,7 @@ private:
 
 // Case/format helpers shared with the script compiler and save system.
 bool is_slug(std::string_view text);
+bool is_hex_color(std::string_view text);
 bool validate_wav(std::span<const std::byte> bytes, std::string* error);
 
 } // namespace gf::game

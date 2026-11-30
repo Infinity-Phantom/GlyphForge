@@ -1,5 +1,8 @@
 # scripts/elder.gfs
 # Elder Maeve: the quest giver, and the ending once the Ember Shard is returned.
+#
+# 1.1: accepting the quest also grants a skill point (press K to spend it) and
+# the class chosen on the class-select screen decides your starting skill.
 
 # Already finished? A short epilogue line.
 if flag.quest_done
@@ -12,9 +15,9 @@ if flag.warden_defeated
     say "Elder Maeve" "You return! I can feel the Ember Shard's warmth from here."
     take ember_shard 1
     set gold = gold + 50
-    give potion 2
+    give greater_potion 2
     set flag.quest_done = true
-    notify "Reward: 50 gold and 2 potions."
+    notify "Reward: 50 gold and 2 Greater Potions."
     say "Elder Maeve" "Take this coin and these draughts. You have earned far more."
     music title
     end_game "The Ember Shard glows in Elder Maeve's hands.\n\nFor the first time in years the hearths of Emberfall burn bright.\n\nThank you for playing Emberfall."
@@ -23,7 +26,7 @@ end
 # The quest was accepted earlier but is not finished yet.
 if flag.quest_started
     say "Elder Maeve" "The Ember Shard lies in the Sunken Ruins, north through the Ashen Woods."
-    say "Elder Maeve" "The pass gate is open. Come back alive."
+    say "Elder Maeve" "The pass gate is open. Spend your skill points before you go."
     return
 end
 
@@ -41,10 +44,11 @@ jump decline_quest
 set flag.quest_started = true
 set flag.gate_open = true
 give potion 1
+gain_skill_points 1
 set gold = gold + 10
-notify "Quest started: retrieve the Ember Shard."
-say "Elder Maeve" "Then take this potion and a little coin. The old pass gate is open now."
-say "Elder Maeve" "Go north through the Ashen Woods. And come back alive."
+notify "Quest started. Press K to spend your skill points."
+say "Elder Maeve" "Then take this potion, a little coin and a point of insight. The old pass gate is open now."
+say "Elder Maeve" "Go north through the Ashen Woods. A young mage named Lyra went ahead of you. And come back alive."
 return
 
 ::decline_quest

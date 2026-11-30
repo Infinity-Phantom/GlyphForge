@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(GlyphForge LANGUAGES CXX)
+project(GlyphForge VERSION 1.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -17,10 +17,14 @@ file(GLOB_RECURSE GF_LIBRARY_SOURCES CONFIGURE_DEPENDS
 
 add_executable(glyphforge src/main.cpp src/app.cpp ${GF_LIBRARY_SOURCES})
 target_include_directories(glyphforge PRIVATE src)
-target_compile_options(glyphforge PRIVATE -Wall -Wextra)
+target_compile_options(glyphforge PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 
 if(WIN32)
     target_link_libraries(glyphforge PRIVATE winmm)
+    enable_language(RC)
+    target_sources(glyphforge PRIVATE src/resources/glyphforge.rc)
+    set_source_files_properties(src/resources/glyphforge.rc PROPERTIES
+        COMPILE_FLAGS "-I${CMAKE_CURRENT_SOURCE_DIR}/assets")
 endif()
 
 file(GLOB GF_TEST_SOURCES CONFIGURE_DEPENDS
@@ -32,7 +36,7 @@ add_executable(glyphforge_tests tests/main.cpp tests/framework.cpp
     ${GF_TEST_SOURCES} ${GF_LIBRARY_SOURCES})
 target_include_directories(glyphforge_tests PRIVATE src)
 target_include_directories(glyphforge_tests PRIVATE tests)
-target_compile_options(glyphforge_tests PRIVATE -Wall -Wextra)
+target_compile_options(glyphforge_tests PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 if(WIN32)
     target_link_libraries(glyphforge_tests PRIVATE winmm)
 endif()

@@ -1,376 +1,459 @@
-# GlyphForge
+# GlyphForge 1.1.0
 
-**GlyphForge** is a pure-terminal, monochrome, data-driven 2D RPG engine written
-in C++23 and built with g++. It plays in a text console — no graphics, no colour,
-no mouse — and turns `.zip` scenario packages into playable exploration RPGs with
-dialogue, choices, items, shops, turn-based battles and endings.
+GlyphForge is a **pure-terminal, color-capable, data-driven 2D RPG engine** with
+a built-in scenario editor, a C++ scenario packer, trilingual UI and a
+many-vs-many tactical battle system. You do not write C++ to make a game: you
+build a scenario as a `.zip` package of JSON maps, GFS event scripts, a small
+manifest and optional WAV music, and the engine turns it into a playable
+exploration RPG with dialogue, choices, shops, party members, tactical battles
+and endings.
+
+Version 1.1.0 is the "own software" release: it ships with its own icon and
+Windows installer, it can create and pack scenarios without Python, its UI is
+localized (English, Simplified Chinese, Japanese), and its rendering supports
+truecolor palettes while keeping the original monochrome dark/light themes as
+defaults.
 
 ```text
-   GLYPHFORGE                                                               dark  |  emberfall.zip
+   GLYPHFORGE                                                    dark  ·  emberfall.zip  ·  v1.1.0
 
-             ┌────────────────────────────────────────────────────────────────────────┐
-             │   G L Y P H F O R G E                                                  │
-             │   a small terminal role-playing engine                                 │
-             │                                                                        │
-             │   Emberfall                                                            │
-             │   A small tale of ashes                                                │
-             │                                                                        │
-             │    ▸ New Game                                                          │
-             │      Continue  (no saves)                                              │
-             │      Load Game                                                         │
-             │      Scenario Info                                                     │
-             │      Change Scenario                                                   │
-             │      Quit                                                              │
-             │ Up/Down select   Enter confirm   T theme   emberfall.zip               │
-             └────────────────────────────────────────────────────────────────────────┘
+           ╔════════════════════════════════════════════════════════════════════════════╗
+           ║                          ___ __  __ ___ ___ ___                            ║
+           ║                         | __|  \/  | _ ) __| _ \                           ║
+           ║                         | _|| |\/| | _ \ _||   /                           ║
+           ║                         |___|_|  |_|___/___|_|_\                           ║
+           ║                             A SMALL TALE OF ASHES                          ║
+           ║                                 Emberfall                                  ║
+           ║                           A small tale of ashes                            ║
+           ║    ▸ New Game                                                              ║
+           ║      Continue  (saves found)                                               ║
+           ║      Load Game                                                             ║
+           ║      Scenario Info                                                         ║
+           ║      Change Scenario                                                       ║
+           ║      Quit                                                                  ║
+           ║ Up/Down select   Enter confirm   T theme   language: en                    ║
+           ╚════════════════════════════════════════════════════════════════════════════╝
 ```
 
-Rendering is strictly black and white: **dark** is white ink on black, **light**
-is black ink on white. Emphasis uses bold, underline and inverse video only.
-Scenarios are content, not code: JSON maps, a text scripting language, optional
-WAV music and a consent-gated set of dangerous capabilities.
+## Highlights
 
-## Features
-
-* **Pure terminal, strictly monochrome** — two themes, box-drawing UI, live
-  resize, cross-platform terminal backend (Windows console and POSIX).
-* **Data-driven scenarios** — a scenario is a single `.zip` with a JSON
-  manifest, JSON grid maps and GFS event scripts; no recompilation to author.
-* **Exploration** — grid movement, collision, NPC interaction, exits, map
-  triggers and per-map `on_enter` hooks.
-* **Story scripting** — dialogue with speaker names and typewriter reveal,
-  choices, labels/jumps/calls, conditional blocks, flags, stats, item rewards,
-  warps, music commands, toasts and endings.
-* **RPG systems** — player stats, inventory (heal/mana/key items), script-authored
-  shops, XP/gold/drops, level-ups, and 1-vs-1 turn-based battles with
-  Attack/Defend/Item/Flee and `battle.result` branches (no automatic game over).
-* **Three save slots per scenario** — atomic JSON saves, Continue/Load, playtime
-  tracking; theme preference stored globally.
-* **Background music** — looping PCM WAV tracks (`winmm` on Windows;
-  `ffplay`/`mpv`/`aplay`/`paplay` on POSIX), map/script/battle/title selection.
-* **Dangerous permissions, deliberately** — scenarios can declare `exec` and
-  file read/write access. The engine asks the player for consent, supports
-  `--trust` / `--deny-dangerous`, and degrades gracefully when denied. This is
-  powerful and genuinely risky: read [docs/security.md](docs/security.md).
-* **Headless tooling** — `--check` validates packages without a terminal;
-  `--replay` drives a real session from a recorded actions file and prints a
-  final JSON snapshot; `--frames` renders plain-text screens for debugging and
-  documentation.
-* **Authoring tools** — `tools/pack_game.py` validates a source tree and packs a
-  deterministic `.zip`; `tools/gen_music.py` generates the demo WAV loops.
-* **Two complete demo scenarios** — a three-map quest (`emberfall.zip`) and a
-  one-map tutorial (`tutorial.zip`), with sources and end-to-end replays.
+* **Terminal-native RPG engine** — runs in a normal terminal/console on
+  Windows, Linux and macOS. No window toolkit, no graphics files: box drawing,
+  Unicode glyphs, optional truecolor.
+* **Playable demos** — two complete scenarios ship with the repository and the
+  installer (`games/emberfall.zip`, `games/tutorial.zip`).
+* **Authoring inside the app** — `glyphforge --studio` (or `N` in the scenario
+  picker) opens Studio: create projects, edit the manifest, paint maps, place
+  NPCs/triggers/exits, edit scripts and game data, then validate, pack and
+  playtest.
+* **No Python required** — the engine itself packs, validates and replays
+  scenarios (`--pack`, `--check`, `--replay`). The old Python packer and music
+  generator were removed in 1.1.
+* **Installable software** — `build.ps1 -Package` produces a `dist/` folder and
+  a self-extracting `GlyphForge-1.1.0-Setup.exe` with a per-user installer,
+  Start Menu/Desktop shortcuts, an uninstaller and an application icon.
+* **Trilingual engine UI** — English, Simplified Chinese and Japanese strings
+  live in `lang/en.json`, `lang/zh.json`, `lang/ja.json`; switch with `--lang`,
+  the picker `L` key or the pause-menu Language entry. Every documentation page
+  also has a Chinese `.zh-CN.md` sibling.
+* **Tactical combat** — grid battles (default 14×8) with terrain, speed-based
+  initiative and rounds, movement ranges, melee/ranged attacks, AoE shapes
+  (single/radius/line/cross), MP/cooldowns, heals, items, defend, flee and
+  distance-based disengagement. Enemies use JSON AI rules.
+* **Classes, skill trees and achievements** — class bonuses and per-level
+  growth, skill points, prerequisite/level/point-gated skill learning, a
+  per-scenario achievement tree and a persistent player profile.
+* **Equipment and inventory** — weapon/armor/accessory slots with stat
+  bonuses, consumables, and `E` to manage everything in game.
+* **Party members** — recruitable actors join with `join`; battles can be
+  many-vs-many.
+* **Colored, customizable UI** — scenario palettes, per-tile `fg`/`bg`,
+  NPC/item/skill colors, custom borders, map frame, dialogue position,
+  HUD/hint/playtime toggles, `title_art` and cursor glyph.
+* **Mouse support** — hover highlights the map tile under the cursor and a
+  click auto-walks there; the battle screen accepts mouse clicks too.
+* **Persistence** — three save slots per scenario plus a profile that tracks
+  playtime, playthroughs, steps, battles, items used and achievements.
+* **Headless tooling** — `--check` validates a package; `--replay` drives a
+  full session from an actions file and prints a JSON snapshot; `--frames`
+  prints the rendered screen after every step.
 
 ## Requirements
 
 | Requirement | Notes |
 | --- | --- |
-| **g++ with C++23** | **g++ is the supported compiler.** Developed and tested with g++ 16.2 (MinGW-w64 on Windows); recent g++ on Linux/macOS works. MSVC is not tested. |
-| Windows or POSIX | Windows 10+ console (ANSI/VT), or a UTF-8 POSIX terminal. |
-| Python 3 | Only for `tools/pack_game.py` and `tools/gen_music.py` (standard library). Not needed to play. |
-| CMake ≥ 3.22 (optional) | For the CMake build. The shell/batch scripts and Makefile need only g++. |
-| Interactive terminal | To play. `--check` and `--replay` are headless. |
-| ~64×20 terminal cells | Minimum practical size; 100×30 or more looks best. |
+| **g++ with C++23** | The supported compiler is g++ (built and tested with g++ 16.2 from MinGW-w64 on Windows). Recent g++ on Linux/macOS also works. MSVC is not tested. |
+| **Windows 10+ or POSIX** | Windows uses the console API, `winmm` audio and the `.rc`/icon resources; Linux/macOS use ANSI/VT output and an external music player. |
+| **A real terminal** | At least 64×20 cells; 100×30 or larger recommended. Interactive play needs a console; headless commands work with redirected output. |
+| **windres** (Windows packaging only) | MinGW binutils `windres` compiles the icon/VERSIONINFO resources; needed for the engine icon, setup stub, uninstaller and `-Package`. |
+| **No Python** | 1.1 does not need Python for anything in the repository workflow. |
 
-The code uses `std::expected`, `std::format`, `std::span` and `std::ranges`.
-On Windows the audio backend links `-lwinmm`.
+## Quick start
 
-## Build
-
-All commands are run from the repository root.
-
-### Windows (PowerShell) — recommended
+### Build (Windows, PowerShell)
 
 ```powershell
-.\build.ps1                 # build build\glyphforge.exe
-.\build.ps1 -Tests          # build and run the unit tests
-.\build.ps1 -Clean -Tests   # clean, rebuild tests, run them
-.\build.ps1 -Run            # build and launch the engine
+cd GlyphForge
+.\build.ps1                 # builds build\glyphforge.exe (icon + version info)
+.\build.ps1 -Tests          # builds and runs the unit test suite
+.\build.ps1 -Clean -Tests   # clean rebuild + tests
+.\build.ps1 -Run            # build, then launch the engine
 ```
 
-`build.ps1` accepts `-Compiler` (default `g++`), `-Tests`, `-Clean` and `-Run`.
+`build.bat` is an equivalent batch-file build (`build.bat tests` for the test
+suite). Both invoke `g++ -std=c++23 -O2 -Wall -Wextra ... -Isrc ... -lwinmm`
+and link the compiled resources.
 
-### Windows (batch)
-
-```bat
-build.bat            :: builds build\glyphforge.exe
-build.bat tests      :: builds and runs build\glyphforge_tests.exe
-```
-
-### POSIX (`build.sh`)
+### Build (POSIX)
 
 ```sh
-./build.sh           # builds build/glyphforge
-./build.sh tests     # builds and runs the test suite
+cd GlyphForge
+./build.sh          # builds build/glyphforge
+./build.sh tests    # builds and runs the unit tests
 ```
 
-### CMake
+### Build (CMake or Make)
 
 ```sh
-cmake -S . -B build
-cmake --build build
-ctest --test-dir build --output-on-failure
-```
+cmake -S . -B build-release && cmake --build build-release
+ctest --test-dir build-release --output-on-failure
 
-This builds `glyphforge` and `glyphforge_tests` and registers the tests with
-CTest.
-
-### Make
-
-```sh
+# or
 make            # build/glyphforge
-make tests      # build/glyphforge_tests and run it
-make run        # build and launch
-make clean
+make tests      # build and run build/glyphforge_tests
+make run
 ```
 
-On Windows, `make` requires `mkdir`/`rm` in the environment; prefer the
-PowerShell or batch scripts there.
+On Windows, CMake also compiles `src/resources/glyphforge.rc` and links
+`winmm`. The Makefile is intended for POSIX (or MinGW shells); for a complete
+Windows build with icon resources use `build.ps1`, `build.bat` or the direct
+command below.
 
-### Direct g++ command
+### Direct g++ command (Windows, PowerShell)
+
+PowerShell does not expand wildcards for native programs, so list the sources.
+This is the command `build.ps1` performs, including the resource object:
 
 ```powershell
-# Windows (PowerShell expands the source list explicitly)
 New-Item -ItemType Directory -Force build | Out-Null
-$sources = Get-ChildItem src -Recurse -Filter *.cpp | ForEach-Object FullName
-g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -Isrc `
-  @sources -o build/glyphforge.exe -lwinmm
+windres -Iassets src\resources\glyphforge.rc -O coff -o build\glyphforge_res.o
+$sources = @(
+    "src\main.cpp", "src\app.cpp"
+) + (Get-ChildItem -Path src\core, src\game, src\ui -Recurse -Filter *.cpp |
+     ForEach-Object { $_.FullName })
+g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter `
+    -Wno-missing-field-initializers -Isrc @sources build\glyphforge_res.o `
+    -o build\glyphforge.exe -lwinmm -static -static-libgcc -static-libstdc++
 ```
+
+On POSIX the shell expands the wildcards, and there are no resources or
+`winmm`:
 
 ```sh
-# POSIX
-g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -Isrc \
-  src/main.cpp src/app.cpp src/core/*.cpp src/game/*.cpp src/ui/*.cpp \
-  -o build/glyphforge
+g++ -std=c++23 -O2 -Wall -Wextra -Isrc \
+    src/main.cpp src/app.cpp src/core/*.cpp src/game/*.cpp src/ui/*.cpp \
+    -o build/glyphforge
 ```
 
-## Run
+Confirm the build and check the version:
 
 ```powershell
-# scenario picker: scans the current directory and ./games/ for *.zip
-.\build\glyphforge.exe
+.\build\glyphforge.exe --version    # GlyphForge 1.1.0 (C++23)
+.\build\glyphforge.exe --help
+```
 
-# play a specific package
-.\build\glyphforge.exe games\emberfall.zip
-.\build\glyphforge.exe games\tutorial.zip
+### Run
 
-# validate headlessly (exit 0 = OK)
+```powershell
+# validate a package (no terminal needed)
 .\build\glyphforge.exe --check games\emberfall.zip
 
-# headless replay with a final JSON snapshot
-.\build\glyphforge.exe games\emberfall.zip --replay tests\replay\emberfall_full.txt --trust --seed 7
+# play a demo
+.\build\glyphforge.exe games\emberfall.zip
+
+# no arguments: interactive scenario picker (scans .\ and .\games\ for *.zip)
+.\build\glyphforge.exe
 ```
 
-### Controls (summary)
+The tutorial is the gentler introduction:
 
-| Action | Keys |
-| --- | --- |
-| Move / select | arrow keys, `WASD`, `HJKL` |
-| Confirm / interact | `Enter`, `Space` |
-| Menu / back | `Esc` |
-| Toggle dark/light theme | `T` |
-| Scroll info/output | `PageUp` / `PageDown` |
+```powershell
+.\build\glyphforge.exe games\tutorial.zip
+```
 
-The title screen offers New Game / Continue / Load Game / Scenario Info / Change
-Scenario / Quit. The pause menu (`Esc`) offers Resume / Items / Status / Save /
-Load / Toggle Theme / Scenario Info / Quit to Title. Full details, including
-battle and command-output keys, are in [docs/controls.md](docs/controls.md).
-
-### CLI options
+## Command-line reference
 
 ```text
 glyphforge [scenario.zip] [options]
-
-  --theme dark|light   force the colour theme
-  --trust              automatically allow dangerous scenario actions
-  --deny-dangerous     deny dangerous actions without asking
-  --check [scenario]   validate a scenario package and exit
-  --replay FILE        headless: replay actions from FILE
-  --frames             with --replay, print a plain-text frame per step
-  --instant            disable typewriter/waits (used by --replay)
-  --seed N             deterministic RNG seed (battles)
-  --saves DIR          save/config directory (default: saves)
-  -h, --help           show this help
-  -V, --version        show the version
+glyphforge --studio
+glyphforge --pack <source-dir> [--out file.zip]
+glyphforge --build-installer --dist <dir> --stub <setup-stub.exe> --output <setup.exe>
 ```
 
-`--check` exits 0 on success, 1 on validation failure, 2 on usage errors.
-`--replay` exits 2 for a bad actions file/unknown action. `--help` and
-`--version` exit 0.
+| Option | Meaning |
+| --- | --- |
+| `--lang en\|zh\|ja` | UI language; missing files fall back to English. |
+| `--theme dark\|light` | Force the color theme for this run (scenario default otherwise). |
+| `--trust` | Allow dangerous scenario actions (`exec`, file access) without asking. Only for scenarios you wrote or trust. |
+| `--deny-dangerous` | Deny dangerous actions without showing the consent screen. |
+| `--check [scenario]` | Validate the package: ZIP, JSON, schema, maps, references, WAV, scripts; prints a summary and exits 0/1. |
+| `--replay FILE` | Headless run driven by an actions file; prints a JSON snapshot of the final state. |
+| `--frames` | With `--replay`: print a plain-text 100×30 frame before and after every action. |
+| `--instant` | Disable typewriter text and `wait` delays (used by `--replay`). |
+| `--seed N` | Deterministic RNG seed for battles and `random()` (`0` = random seed). |
+| `--saves DIR` | Save/config directory (default: `saves` next to the working directory). |
+| `--pack DIR` | Validate a scenario source directory and build its `.zip` (default `<parent>/<dir>.zip`). |
+| `--out FILE` | With `--pack`, write the archive to a specific path. |
+| `--studio` | Open the in-app scenario editor. |
+| `--build-installer --dist DIR --stub FILE --output FILE` | Build a self-extracting setup executable from a distribution folder and a GUI stub. |
+| `-h`, `--help` / `-V`, `--version` | Usage / version. |
 
-## Create a scenario
+Exit codes: `0` success, `1` validation/build failure, `2` usage error (bad
+option, missing argument, unknown replay action).
 
-A scenario source tree looks like this:
+## Packaging and installation
+
+### Pack a scenario (no Python)
+
+```powershell
+.\build\glyphforge.exe --pack games\emberfall
+# Packed emberfall (27 files) -> games\emberfall.zip
+.\build\glyphforge.exe --check games\emberfall.zip
+```
+
+`--pack` reads a source directory (`game.json` at its root), validates the whole
+scenario the same way `--check` does (including compiling every script), and
+writes a deterministic STORE-method ZIP. It refuses to write a broken archive.
+The same pack-and-validate path is used by Studio's **Pack** action (F4).
+
+### Build the Windows installer
+
+```powershell
+.\build.ps1 -Package
+```
+
+This rebuilds the engine, the GUI setup stub (`build\GlyphForgeSetupStub.exe`),
+the uninstaller (`build\GlyphForgeUninstall.exe`), a distribution folder
+`build\dist\`, and the self-extracting installer:
+
+```text
+build\
+  glyphforge.exe
+  GlyphForgeUninstall.exe
+  GlyphForge-1.1.0-Setup.exe
+  dist\
+    glyphforge.exe
+    GlyphForgeUninstall.exe
+    lang\            (UI language files)
+    docs\            (documentation, English and Chinese)
+    games\           (packed demo scenarios + games/README.md)
+    README.md  README.zh-CN.md  CHANGELOG.md  CHANGELOG.zh-CN.md
+```
+
+Running the setup executable:
+
+1. asks for confirmation (no administrator rights required);
+2. extracts the payload to `%LOCALAPPDATA%\Programs\GlyphForge`;
+3. creates `GlyphForge.lnk` in the Start Menu and on the Desktop;
+4. registers an uninstall entry under
+   `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\GlyphForge`.
+
+Uninstall through **Windows Settings → Apps → GlyphForge**, or run
+`GlyphForgeUninstall.exe` from the install directory. The installer, uninstaller
+and icon are Windows-only build artifacts; POSIX builds are plain executables
+that you copy wherever you like. The installer layout (GUI stub + appended ZIP
+payload + footer) is documented in `docs/packaging.md`.
+
+## Controls summary
+
+| Key | Action |
+| --- | --- |
+| Arrows or `WASD` | move / move the cursor in menus and battles |
+| `Enter` or `Space` | confirm, talk, advance dialogue, confirm battle action |
+| `Esc` | pause menu, back, or skip the battle movement phase |
+| `E` | inventory and equipment |
+| `K` | skill tree (spend skill points) |
+| `Y` | achievement tree |
+| `T` | toggle dark/light monochrome theme |
+| `PageUp` / `PageDown` | scroll long lists and info pages |
+| Mouse | hover a map tile to highlight it; left click auto-walks there |
+| Picker: `L` / `N` / `R` / `Q` | language / Studio / rescan / quit |
+
+Every screen, the battle grid and the full Studio key map are documented in
+[`docs/controls.md`](docs/controls.md).
+
+## Authoring a scenario
+
+A scenario source tree is a directory with this shape:
 
 ```text
 mygame/
-  game.json               manifest (title, start, player, items, enemies, music, permissions)
-  maps/village.json       grid map: legend, tiles, exits, npcs, triggers, on_enter
-  scripts/elder.gfs       event script
-  music/village.wav       optional looping PCM WAV
+  game.json          required  manifest: id, title, start, player, classes, skills,
+                               items, enemies, actors, encounters, achievements,
+                               music, ui, permissions
+  maps/<id>.json     required  grid maps: legend (glyphs, solid, fg/bg), tiles,
+                               exits, NPCs, triggers, on_enter hook
+  scripts/<name>.gfs optional  GFS event scripts (dialogue, choices, quests,
+                               battles, warps, rewards, endings)
+  music/<name>.wav   optional  looping PCM WAV tracks (8/16-bit mono or stereo)
 ```
 
-A script is plain text, one command per line:
+1. Write the files (or create the project in Studio: `glyphforge --studio`).
+2. Pack: `glyphforge --pack mygame` → `mygame.zip`.
+3. Validate: `glyphforge --check mygame.zip`.
+4. Play: `glyphforge mygame.zip` — or use Studio F5 to playtest.
+5. Test headlessly: `glyphforge mygame.zip --replay actions.txt --seed 7`.
 
-```gfs
-say "Elder Maeve" "The Warden stole the Ember Shard."
-choice "Will you retrieve it?"
-    option "I will find it." -> accept
-    option "Not yet." -> decline
-endchoice
-jump decline
+The 15-minute guided version is
+[`docs/quickstart.md`](docs/quickstart.md). Every language command, field and
+constraint is in
+[`docs/scenario-format.md`](docs/scenario-format.md) and
+[`docs/script-reference.md`](docs/script-reference.md); copy-paste patterns are
+in [`docs/cookbook.md`](docs/cookbook.md).
 
-::accept
-set flag.quest_started = true
-give potion 1
-notify "Quest started."
-return
+## Bundled demos
 
-::decline
-say "Elder Maeve" "Come back when your heart is ready."
-```
+| Package | Theme | What it shows |
+| --- | --- | --- |
+| `games/emberfall.zip` | dark | 3 maps, a full quest, 2 classes, 9 skills, 8 items with equipment, a 4-node achievement tree, a recruitable party member, 2 tactical encounters (including a 3-vs-3 boss), an `exec` permission demo, 5 music tracks. |
+| `games/tutorial.zip` | light | 1 map, one class/skill/equipment item, a 3-node achievement tree, a guided lesson and a 2-enemy tactical battle. |
 
-Validate and pack the source tree, then play the resulting ZIP:
+Source trees live in `games/emberfall/` and `games/tutorial/`; the `.zip` files
+next to them are build products. Repack them with the engine:
 
 ```powershell
-python tools\pack_game.py mygame
-.\build\glyphforge.exe --check mygame.zip
-.\build\glyphforge.exe mygame.zip
+.\build\glyphforge.exe --pack games\emberfall
+.\build\glyphforge.exe --pack games\tutorial
 ```
 
-Start with [docs/quickstart.md](docs/quickstart.md) for a complete ten-minute
-walkthrough with all files shown.
+A step-by-step walkthrough, the exact replay commands and captured screens are
+in [`docs/demo-walkthrough.md`](docs/demo-walkthrough.md).
 
 ## Documentation
 
-All authoring and player documentation is under [`docs/`](docs/README.md):
+English documentation lives in `docs/`; Chinese translations are the matching
+`*.zh-CN.md` files (translation is maintained as a separate task — the English
+pages are authoritative for 1.1.0).
 
-| Page | Contents |
-| --- | --- |
-| [docs/README.md](docs/README.md) | Documentation index and one-page engine/scenario overview |
-| [docs/quickstart.md](docs/quickstart.md) | Build, run the demos, create/validate/pack/play a first scenario |
-| [docs/scenario-format.md](docs/scenario-format.md) | Authoritative package format: ZIP rules, every manifest/map field, WAV, saves |
-| [docs/script-reference.md](docs/script-reference.md) | Complete GFS language: commands, expressions, variables, errors |
-| [docs/security.md](docs/security.md) | Dangerous permissions, consent, `exec`/file semantics, threat model |
-| [docs/cookbook.md](docs/cookbook.md) | Verified recipes: quests, gates, shops, battles, cutscenes, saves |
-| [docs/controls.md](docs/controls.md) | Every key on every screen, persistence, terminal requirements |
-| [docs/troubleshooting.md](docs/troubleshooting.md) | Validation/runtime errors and `--replay`/`--frames` debugging |
-| [docs/demo-walkthrough.md](docs/demo-walkthrough.md) | Full Emberfall and First Steps walkthroughs, music, repacking, screens |
-| [games/README.md](games/README.md) | The demo packages and their quests |
+| Page | English | 中文 |
+| --- | --- | --- |
+| Documentation index | [`docs/README.md`](docs/README.md) | [`docs/README.zh-CN.md`](docs/README.zh-CN.md) |
+| Build, run and first scenario | [`docs/quickstart.md`](docs/quickstart.md) | [`docs/quickstart.zh-CN.md`](docs/quickstart.zh-CN.md) |
+| Package format reference | [`docs/scenario-format.md`](docs/scenario-format.md) | [`docs/scenario-format.zh-CN.md`](docs/scenario-format.zh-CN.md) |
+| GFS scripting language | [`docs/script-reference.md`](docs/script-reference.md) | [`docs/script-reference.zh-CN.md`](docs/script-reference.zh-CN.md) |
+| Tactical combat and AI | [`docs/combat.md`](docs/combat.md) | [`docs/combat.zh-CN.md`](docs/combat.zh-CN.md) |
+| Classes, skills, achievements | [`docs/progression.md`](docs/progression.md) | [`docs/progression.zh-CN.md`](docs/progression.zh-CN.md) |
+| Equipment and inventory | [`docs/inventory.md`](docs/inventory.md) | [`docs/inventory.zh-CN.md`](docs/inventory.zh-CN.md) |
+| Colors and UI customization | [`docs/customization.md`](docs/customization.md) | [`docs/customization.zh-CN.md`](docs/customization.zh-CN.md) |
+| Localization | [`docs/localization.md`](docs/localization.md) | [`docs/localization.zh-CN.md`](docs/localization.zh-CN.md) |
+| Packing and installer | [`docs/packaging.md`](docs/packaging.md) | [`docs/packaging.zh-CN.md`](docs/packaging.zh-CN.md) |
+| Studio scenario editor | [`docs/studio.md`](docs/studio.md) | [`docs/studio.zh-CN.md`](docs/studio.zh-CN.md) |
+| Cookbook (verified recipes) | [`docs/cookbook.md`](docs/cookbook.md) | [`docs/cookbook.zh-CN.md`](docs/cookbook.zh-CN.md) |
+| Controls, every screen | [`docs/controls.md`](docs/controls.md) | [`docs/controls.zh-CN.md`](docs/controls.zh-CN.md) |
+| Troubleshooting and debugging | [`docs/troubleshooting.md`](docs/troubleshooting.md) | [`docs/troubleshooting.zh-CN.md`](docs/troubleshooting.zh-CN.md) |
+| Demo walkthrough | [`docs/demo-walkthrough.md`](docs/demo-walkthrough.md) | [`docs/demo-walkthrough.zh-CN.md`](docs/demo-walkthrough.zh-CN.md) |
+| Security and dangerous actions | [`docs/security.md`](docs/security.md) | [`docs/security.zh-CN.md`](docs/security.zh-CN.md) |
+
+Other documents:
+
+* [`games/README.md`](games/README.md) — the demo packages, quests and how to repack them.
+* [`CHANGELOG.md`](CHANGELOG.md) — the 1.1.0 change list.
 
 ## Project layout
 
 ```text
+assets/            glyphforge.ico (generated by tools/icon_gen.cpp)
+docs/              English documentation + .zh-CN.md translations
+games/             demo scenario source trees and packed .zip packages
+lang/              engine UI strings: en.json, zh.json, ja.json
 src/
-  core/       utf8, strict JSON, raw DEFLATE inflater, single-volume ZIP reader
-  game/       content loader/validator, GFS compiler/runtime, session, save, renderer
-  ui/         monochrome canvas, terminal backends, WAV music player
-  main.cpp    entry point
-  app.cpp     CLI parsing, picker, consent screen, main loop, --check/--replay
-tests/        unit tests (test framework + per-module tests) and replay action files
-tools/        pack_game.py (validate + deterministic pack), gen_music.py (demo WAVs)
-games/        demo scenario source trees and the built .zip packages
-docs/         authoring, security, cookbook, controls, troubleshooting, walkthroughs
-build.ps1 build.bat build.sh CMakeLists.txt Makefile
+  main.cpp         entry point
+  app.cpp          CLI, scenario picker, consent screen, session loop, Studio host
+  core/            JSON, ZIP reader/writer, DEFLATE, UTF-8, localization
+  game/            content model/validator, script compiler/runtime, session,
+                   renderer, tactical battle, profile/progression, saves,
+                   in-app packer, Studio, installer payload
+  ui/              Canvas, terminal renderer/input, WAV music player
+  resources/       Windows .rc icon + VERSIONINFO resources
+  setup.cpp        self-extracting GUI installer stub
+  uninstall.cpp    GUI uninstaller
+tests/             unit tests, replay action files and data fixtures
+tools/             icon_gen.cpp (C++ icon generator)
+build.ps1 / build.bat / build.sh / CMakeLists.txt / Makefile
 ```
-
-Internally the engine is split into four layers: `core` (ports, JSON, ZIP,
-UTF-8), `game` (content model, scripting, session state machine, save/load,
-rendering), `ui` (canvas, terminal, audio) and the app shell.
 
 ## Tests
 
-The test suite covers the JSON parser, ZIP reader/inflater, UTF-8 helpers,
-canvas rendering, WAV validation, scenario package loading/validation, the GFS
-compiler/expression evaluator and full game-session flows (intro, movement,
-save/load, menus, permissions, battle outcomes and complete demo playthroughs).
-Two recorded replay action files exercise both demo scenarios end to end.
-
 ```powershell
-.\build.ps1 -Tests          # Windows
-.\build.bat tests
-./build.sh tests            # POSIX
-make tests
-ctest --test-dir build --output-on-failure   # CMake
+.\build.ps1 -Tests        # builds and runs build\glyphforge_tests.exe
 ```
 
-Headless scenario QA (the replays are real recorded playthroughs):
+The suite covers the ZIP reader/inflater and writer, strict JSON, Canvas and
+terminal input events, WAV validation, content schema/validation, the GFS
+compiler and session runtime, tactical battle rules and AI, profile/progression
+math, saves, the in-app packer, the installer payload and Studio host logic.
+The command exits non-zero if any test fails. On POSIX use
+`./build.sh tests`; with CMake run `ctest --test-dir <build> --output-on-failure`.
+Replay files under `tests/replay/` are end-to-end scenario checks — see
+[`docs/troubleshooting.md`](docs/troubleshooting.md#debugging-with-replay-and-frames).
 
-```powershell
-.\build\glyphforge.exe --check games\emberfall.zip
-.\build\glyphforge.exe --check games\tutorial.zip
-.\build\glyphforge.exe games\emberfall.zip --replay tests\replay\emberfall_full.txt --trust --seed 7
-.\build\glyphforge.exe games\tutorial.zip --replay tests\replay\tutorial_full.txt --seed 3
-```
+## Security
 
-`tests/replay/*.txt` are plain text: one action per line, `#` comments allowed.
-`--frames` turns them into a visual debugging tool. See
-[docs/troubleshooting.md](docs/troubleshooting.md#debugging-with-replay-and-frames).
+Scenarios can request two dangerous capabilities in `game.json`:
 
-## Demo packages
+* `exec` — run shell commands with your user privileges;
+* `files` — read or write files (`read` or `write`).
 
-| Package | Source | What it demonstrates |
-| --- | --- | --- |
-| [`games/emberfall.zip`](games/emberfall.zip) | `games/emberfall/` | Three maps, a full fetch quest, 5 NPCs, choices, script shop, gated gate, boar boss and Warden boss fights with defeat recovery, item pickup, 5 music tracks, `exec` demo with a safe deny fallback, and an ending. |
-| [`games/tutorial.zip`](games/tutorial.zip) | `games/tutorial/` | One light-theme map with commented teaching scripts: first-visit intro, `on_enter`, NPC choice, repeatable battle trigger, one-time item pickup, `end_game`. |
+When a scenario declares them, the engine shows a consent screen before play
+(default: **deny**), and the CLI offers `--trust` and `--deny-dangerous`. A
+malicious scenario could read, modify or delete files, run programs or contact
+the network. **Only allow scenarios you trust**, and read
+[`docs/security.md`](docs/security.md) before you distribute or play one that
+uses these permissions. The bundled demos only use `exec` for a harmless
+`echo` demonstration with a sandboxed fallback.
 
-Rebuild both packages from source:
-
-```sh
-python tools/gen_music.py
-python tools/pack_game.py games/emberfall games/tutorial
-```
-
-The full quest walkthroughs, coordinates and captured screens are in
-[docs/demo-walkthrough.md](docs/demo-walkthrough.md).
-
-## Security warning
-
-Scenarios can request permission to **run shell commands and read/write files**
-with your user privileges. The engine shows a consent screen at load time and
-supports `--trust` and `--deny-dangerous`, but these are capabilities, not a
-sandbox. If you allow them, a malicious scenario can do anything your account
-can do — read, modify or delete files, run programs, contact the network. Only
-allow scenarios you trust; when in doubt deny (the default) or inspect the ZIP
-first. Authors: request the minimum permissions, provide fallbacks when denied,
-and never interpolate untrusted data into shell commands or file paths. Read
-[docs/security.md](docs/security.md) before using this feature, and
-[docs/scenario-format.md](docs/scenario-format.md#47-permissions) for the
-manifest fields.
+Everything else is data-driven: maps, scripts and content cannot execute C++.
+The in-app packer and Studio never run scenario content during validation.
 
 ## Limitations
 
-* Terminal only; strictly monochrome; keyboard only (no mouse, no gamepad, no
-  graphics or image assets).
-* g++ is the supported compiler; MSVC and non-C++23 toolchains are not tested.
-* Single-player, single-party (one player character); battles are 1-vs-1 and
-  turn-based.
-* The scripting language has no functions-with-locals, arrays, loops or string
-  indexing; loops are written with labels and jumps and must yield.
-* Maps are rectangular grids up to 256×256; music is PCM WAV only (no OGG/MP3)
-  and the engine has no volume/mute UI.
-* Saving only happens in exploration (three slots); in-flight dialogue, battle,
-  `wait` and `var.*` state are not persisted.
-* `theme` in `game.json` is a per-scenario default: it applies until the player
-  stores a theme preference (`saves/config.json`) or passes `--theme`; it is not
-  a per-scene override.
-* `exec`/file permissions are intentionally unscoped and unsandboxed and depend
-  entirely on player consent.
-* No network code, no achievements, no localization framework.
-* Built with `-Wall -Wextra`; warnings may appear with compilers/flags other
-  than the tested g++ 16.2 configuration.
+* **Terminal only.** There is no GUI or sprite renderer. Truecolor UI depends on
+  the terminal; the default themes are still pure monochrome black/white.
+* **Scenario content is single-language.** Optional `language` metadata lets the
+  picker/info page show its language, but the engine does not translate scenario
+  text. Only the engine UI is trilingual.
+* **Windows-only packaging.** Icon resources, the setup stub and the installer
+  require Windows/MinGW tooling (`windres`, Win32 APIs). POSIX builds have no
+  installer.
+* **Replays are keyboard-only.** Mouse input cannot be scripted in `--replay`;
+  `--frames` renders a fixed 100×30 canvas.
+* **Audio is best-effort.** PCM WAV only, no volume/mute UI; on POSIX an external
+  `ffplay`/`mpv`/`aplay`/`paplay` is used when available.
+* **ZIP limits.** STORE/DEFLATE only (no ZIP64/encryption), ≤4096 entries,
+  ≤512 MiB total uncompressed, ≤16 MiB per music file, ≤256 maps, ≤8 MiB of
+  script source.
+* **Studio is a TUI editor.** It edits scenario source directories (not `.zip`
+  files), needs at least 80×24 cells, and has no undo/redo. Pack and validate
+  (F3/F4) after editing.
+* **No scripting loops.** GFS has no `while`; the runtime caps a script at
+  200,000 instructions between yields and reports an error instead of hanging.
+* Saves and `saves/config.json` live relative to the working directory unless
+  `--saves` is given.
+* A package is not rebuilt automatically: after editing a source tree, re-run
+  `glyphforge --pack` (or Studio's Pack action).
 
-## Version
+## Version and compatibility
 
-GlyphForge 1.0.0. `glyphforge --version` prints the version and build language.
+* Engine version **1.1.0** (`src/version.hpp` is the single source of truth).
+* Package format is still `"format": 1`; all 1.1 additions are optional fields,
+  so 1.0 scenario packages keep loading. Unknown fields are still rejected.
+* Saves record the scenario version; a save created for a different scenario
+  version is refused (`save was created for a different scenario version`).
+* See [`CHANGELOG.md`](CHANGELOG.md) for the full 1.1.0 change list.
 
 ## Credits
 
-GlyphForge is authorized by Infinity-Phantom. The engine, script language,
-documentation and demo scenarios in this repository are original work for this
-project; demo music is generated procedurally by `tools/gen_music.py`.
-
-## License
-
-No license file is included in this repository; treat the source and demo
-content as provided for evaluation unless a license is added.
+GlyphForge is developed by Infinity-Phantom. Built with g++ and C++23; no
+third-party runtime dependencies are required. The two demo scenarios, the
+music loops and the application icon are original assets included with the
+project.

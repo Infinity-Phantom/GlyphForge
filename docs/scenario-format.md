@@ -1,19 +1,27 @@
-# Scenario package format reference
+# Scenario package format reference (GlyphForge 1.1)
 
-This is the authoritative reference for what a GlyphForge scenario package is,
+This is the authoritative reference for what a GlyphForge 1.1 scenario package is,
 what the engine accepts, and what every field means. It is derived from the
 implementation (`src/game/content.cpp`, `src/game/script.cpp`, `src/core/zip.cpp`,
-`src/game/save.cpp`) and the packaged demos.
+`src/game/save.cpp`, `src/game/profile.cpp`) and from packages validated with the
+bundled engine.
 
-Every complete example in this page was validated with the bundled engine. The
-[quickstart](quickstart.md) contains a complete, minimal, verified package; the
-[demo-walkthrough](demo-walkthrough.md) describes the two shipped packages, which
-are the best large examples.
+The complete package examples on this page were packed and checked with
+`--pack`/`--check` on GlyphForge 1.1.0; the save/profile/config JSON examples
+match the engine's own writers. The [quickstart](quickstart.md) has a
+ten-minute first scenario; the [demo walkthrough](demo-walkthrough.md) describes
+the two shipped games, which are the best large examples; `games/emberfall/game.json`
+in the repository is a complete 1.1 manifest.
+
+Related pages: [script-reference.md](script-reference.md) for event scripts,
+[combat.md](combat.md) for tactical battles, [progression.md](progression.md) for
+classes/skills/achievements, [inventory.md](inventory.md) for equipment,
+[customization.md](customization.md) for colours and UI, [packaging.md](packaging.md)
+for the packing/installer workflow and [security.md](security.md) for permissions.
 
 ## 1. What a package is
 
-A scenario is a single **`.zip` archive** (no directory, no extra side files)
-containing:
+A scenario is a single **`.zip` archive** (no directory, no side files) containing:
 
 ```text
 game.json                 required    manifest
@@ -22,17 +30,30 @@ scripts/<name>.gfs        optional    event scripts; all of them are compiled
 music/<name>.wav          optional    PCM WAV loops referenced by the manifest
 ```
 
-The engine looks only at:
+The engine reads only:
 
-* the exact entry `game.json` (must exist);
-* all entries under `maps/` that end in `.json`;
-* all entries under `scripts/` that end in `.gfs`;
-* music files named by the manifest's `music` table.
+* the exact entry `game.json`;
+* every entry under `maps/` ending in `.json`;
+* every entry under `scripts/` ending in `.gfs`;
+* the music files named by the manifest's `music` table.
 
-Other entries are ignored by the engine (the packaging tool warns and skips
-them, see [§2](#2-source-tree-and-tools)).
+Other entries are ignored by the engine. The built-in packer
+(`glyphforge --pack`, see [packaging.md](packaging.md)) copies every file of the
+source directory, skipping hidden and OS-junk files, so keep unrelated files out
+of the source tree.
 
-### 1.1 ZIP contract and limits
+### 1.1 Version and compatibility
+
+* `"format": 1` is the package format, and it **stays 1 in 1.1**. The new fields
+  (classes, skills, achievements, actors, party, encounters, `ui`, item kinds and
+  colours, `language`, ...) are all optional.
+* A 1.0 package that contains only the 1.0 fields still loads and plays exactly
+  as before; `--check` reports it as valid.
+* Unknown fields are still errors (see [§5](#5-validation-pipeline)).
+* A 1.1 save file carries the new `progression`/`party` data; see
+  [§9](#9-saves-profiles-and-configuration).
+
+### 1.2 ZIP contract and limits
 
 The ZIP reader is deliberately small and strict:
 
@@ -41,9 +62,9 @@ The ZIP reader is deliberately small and strict:
 | Archive style | single-volume ZIP, classic format (no ZIP64) |
 | Compression methods | STORE (0) and DEFLATE (8) only |
 | Encryption | not supported; an encrypted entry is an error |
-| Entry names | UTF-8, `/` separators; `\` is normalized to `/`; leading `./` is dropped |
+| Entry names | UTF-8, `/` separators; `\` is normalised to `/`; leading `./` is dropped |
 | Path safety | absolute names, Windows drive letters and any `..` segment are rejected |
-| Duplicate names | rejected after normalization |
+| Duplicate names | rejected after normalisation |
 | CRC | verified for every entry read; a mismatch is an error |
 | Maximum entries | 4096 |
 | Maximum single entry | 256 MiB uncompressed |
@@ -52,36 +73,9 @@ The ZIP reader is deliberately small and strict:
 | Comment | allowed up to 65 535 bytes; the EOCD record must end at end of file |
 
 Additionally the engine enforces: music ≤ 16 MiB per file, total `.gfs` source
-≤ 8 MiB, at most 256 maps, and at least one usable map.
+≤ 8 MiB, at most 256 map files, and at least one usable map.
 
-If an archive is truncated or not a ZIP at all, loading fails with a message
-such as:
-
-```text
-CHECK FAILED
-truncated.zip: cannot open ZIP archive: zip: end of central directory record not found (not a ZIP archive or truncated)
-```
-
-### 1.2 Manual packaging
-
-`tools/pack_game.py` is the supported way to build a package (deterministic,
-validating, DEFLATE, fixed timestamps). Any standard ZIP tool works if it
-produces the contract above, but the engine will still validate the content; a
-hand-made archive skips the authoring checks the packer performs.
-
-```sh
-# supported
-python tools/pack_game.py games/emberfall
-# writes games/emberfall.zip
-
-# a plain zip CLI also works
-cd games/emberfall && zip -r ../mygame.zip game.json maps scripts music
-```
-
-Note that `tools/pack_game.py` always writes `<source-dir>.zip` next to the
-source directory.
-
-## 2. Source tree and tools
+### 1.3 Source tree and tools
 
 A source tree mirrors the archive:
 
@@ -89,95 +83,92 @@ A source tree mirrors the archive:
 mygame/
   game.json
   maps/village.json
-  maps/forest.json
   scripts/elder.gfs
   music/village.wav
 ```
 
-`tools/pack_game.py` (Python 3, standard library only):
+Use the built-in packer (no Python, no external ZIP tool required):
 
 ```sh
-python tools/pack_game.py games/emberfall             # pack one
-python tools/pack_game.py games/emberfall games/tutorial   # several
+glyphforge --pack games/mygame                 # writes games/mygame.zip
+glyphforge --pack games/mygame --out build/mygame.zip
+glyphforge --check games/mygame.zip            # validate
 ```
 
-It:
+Or build with the Studio UI (`glyphforge --studio`, validate with `F3`, pack
+with `F4`). See [packaging.md](packaging.md) and [studio.md](studio.md). Any
+standard ZIP tool also works if it produces the contract in §1.2, but then only
+the engine checks apply.
 
-* reads `game.json` at the root and every file directly inside `maps/`,
-  `scripts/` and `music/` (other files produce warnings and are skipped);
-* rejects unknown JSON fields, duplicate keys, invalid UTF-8, invalid WAV
-  headers, non-rectangular maps, undefined legend glyphs, bad references,
-  misplaced NPCs/triggers/exits, invalid start positions, and scripts that fail
-  the GFS command/label/expression checks;
-* prints errors and writes **nothing** if any error was found; warnings do not
-  block packing;
-* sorts entries, fixes timestamps to 1980-01-01 and uses DEFLATE, so packing the
-  same sources twice produces byte-identical ZIPs.
-
-`tools/gen_music.py` generates the demo WAV loops. It is optional; any PCM WAV
-meeting [§8](#8-music-and-wav-requirements) can be used.
-
-## 3. IDs, slugs and counts
+## 2. IDs, slugs and counts
 
 An **ID/slug** is:
 
 * at least 1 and at most 64 characters;
-* only `a-z`, `0-9`, `_` and `-` (lowercase ASCII letters and digits);
-* used for: `game.json.id`, map ids, item ids, enemy ids, music names, NPC ids,
-  trigger ids, flag names (`flag.<slug>`), variable names (`var.<slug>`) and
-  script labels.
+* only `a-z`, `0-9`, `_` and `-`;
+* used for: `game.json.id`, map ids, item ids, enemy ids, skill ids, class ids,
+  actor ids, encounter ids, achievement ids, music names, NPC ids, trigger ids,
+  flag names (`flag.<slug>`), variable names (`var.<slug>`) and script labels.
 
 Uniqueness rules:
 
 | Kind | Unique within |
 | --- | --- |
-| item id | the whole manifest (`items`) |
-| enemy id | the whole manifest (`enemies`) |
-| music name | the whole manifest (`music`) |
+| item, enemy, skill, class, actor, encounter, achievement id | the whole manifest |
+| music name | the whole manifest |
 | map id | the package |
-| NPC id | one map |
-| trigger id | one map |
+| NPC id / trigger id | one map |
 | label name | one script |
+| party / encounter `allies` entries | may not repeat a member in practice (see [combat.md](combat.md)) |
 
 Player-visible text (titles, names, dialogue) is arbitrary UTF-8 and is not
 slug-constrained.
 
-## 4. `game.json` manifest
+## 3. `game.json` manifest
 
 Strict JSON object. Unknown fields are errors. `format` is optional and defaults
 to `1`; if present it must be `1`. The root keys are exactly:
 
-`format, id, title, subtitle, author, version, description, theme, start,
-player, items, enemies, music, permissions, credits`.
+`format, id, title, subtitle, author, version, description, language, theme,
+start, player, items, enemies, skills, classes, achievements, actors, party,
+encounters, music, ui, permissions, credits`.
 
-### 4.1 Top-level fields
+All root keys except `id`, `title`, `start` and `player` are optional.
+
+### 3.1 Top-level fields
 
 | Field | Type | Required | Default | Constraints / meaning |
 | --- | --- | --- | --- | --- |
 | `format` | integer | no | `1` | must be `1` if present |
-| `id` | string | **yes** | — | slug; also the save-folder name (`saves/<id>/`) |
-| `title` | string | **yes** | — | non-empty; shown on title screen and info page |
+| `id` | string | **yes** | — | slug; save/profile folder name (`saves/<id>/`) |
+| `title` | string | **yes** | — | non-empty; title screen and scenario info |
 | `subtitle` | string | no | `""` | title-screen subtitle |
-| `author` | string | no | `""` | shown on the consent screen and info page |
-| `version` | string | no | `""` | shown on info page; recorded in saves |
-| `description` | string | no | `""` | info-page text (wrapped automatically) |
-| `theme` | string | no | `"dark"` | `"dark"` or `"light"`; the scenario's default theme (see note below) |
+| `author` | string | no | `""` | consent screen and info page |
+| `version` | string | no | `""` | info page; recorded in saves and checked on load |
+| `description` | string | no | `""` | info-page text (wrapped) |
+| `language` | string | no | `""` | **content** language metadata (e.g. `"en"`, `"zh"`, `"ja"`); max 16 bytes; shown in `--check` and on the info page. Independent of the engine UI language ([localization.md](localization.md)) |
+| `theme` | string | no | `"dark"` | `"dark"` or `"light"`; the scenario's default theme |
 | `credits` | string | no | `""` | info-page footer |
-| `start` | object | **yes** | — | start position, see 4.2 |
-| `player` | object | **yes** | — | player definition, see 4.3 |
-| `items` | array | no | empty | item definitions, see 4.4 |
-| `enemies` | array | no | empty | enemy definitions, see 4.5 |
-| `music` | object | no | empty | music table, see 4.6 |
-| `permissions` | object | no | none/denied | dangerous permissions, see 4.7 |
+| `start` | object | **yes** | — | start position, §3.2 |
+| `player` | object | **yes** | — | player definition, §3.3 |
+| `items` | array | no | empty | §3.4 |
+| `enemies` | array | no | empty | §3.5 |
+| `skills` | array | no | empty | §3.6 |
+| `classes` | array | no | empty | §3.7 |
+| `achievements` | array | no | empty | §3.8 |
+| `actors` | array | no | empty | §3.9 |
+| `party` | array | no | empty | actor ids that start in the party |
+| `encounters` | array | no | empty | §3.10 |
+| `music` | object | no | empty | §3.11 |
+| `ui` | object | no | defaults | §3.12 |
+| `permissions` | object | no | none/denied | §3.13 |
 
-> **Theme note.** Theme precedence is: `--theme` command-line override, then the
-> player's stored preference (`saves/config.json`, written whenever the player
-> toggles the theme in game), then the manifest's `theme`, then `dark`. The
-> manifest field is also displayed on the Scenario Info page. A player who
-> toggles the theme keeps that choice across scenarios, so a scenario's `theme`
-> mainly affects a player's first run.
+> **Theme precedence.** `--theme` command-line override, then the player's
+> stored preference (`saves/config.json`, written when the player toggles the
+> theme), then the manifest's `theme`, then `dark`. The manifest value is also
+> shown on the Scenario Info page.
 
-### 4.2 `start`
+### 3.2 `start`
 
 | Field | Type | Required | Default | Constraints |
 | --- | --- | --- | --- | --- |
@@ -186,113 +177,345 @@ player, items, enemies, music, permissions, credits`.
 | `y` | integer | **yes** | — | `0..255`; must be in bounds |
 | `facing` | string | no | `"down"` | `up`, `down`, `left`, `right` |
 
-The start tile must be walkable and must not contain an NPC. It is a validation
-error to start on a solid tile or to point at a missing map.
+The start tile must be walkable and must not contain an NPC.
 
 ```json
 "start": { "map": "village", "x": 12, "y": 9, "facing": "up" }
 ```
 
-### 4.3 `player`
+### 3.3 `player`
 
-`hp` and `mp` are **maxima**; current values start full. There is no separate
-current/max pair in the manifest.
+`hp`/`mp` are **base** values. In 1.1 the effective maximum is derived from
+base + class bonus + per-level growth + equipment + learned passive skills (see
+[progression.md](progression.md)); current HP/MP still start full.
 
 | Field | Type | Required | Default | Constraints |
 | --- | --- | --- | --- | --- |
-| `name` | string | **yes** | — | non-empty; used by `{player.name}` |
+| `name` | string | **yes** | — | non-empty; `{player.name}` |
 | `glyph` | string | no | `"@"` | exactly one terminal cell wide |
-| `level` | integer | no | `1` | `1..999` |
-| `hp` | integer | **yes** | — | `1..9999`; starts full, becomes `max_hp` |
-| `mp` | integer | no | `20` | `0..9999`; starts full, becomes `max_mp` |
-| `atk` | integer | **yes** | — | `0..9999` |
-| `def` | integer | **yes** | — | `0..9999` |
+| `level` | integer | no | `1` | `1..999` (the session clamps to 99) |
+| `hp` | integer | **yes** | — | `1..9999` base max HP |
+| `mp` | integer | no | `20` | `0..9999` base max MP |
+| `atk` | integer | **yes** | — | `0..9999` base attack |
+| `def` | integer | **yes** | — | `0..9999` base defence |
 | `gold` | integer | no | `0` | `0..9999999` |
 | `xp` | integer | no | `0` | `0..9999999` |
-| `items` | object | no | `{}` | item id → positive integer count; ids must be defined in `items` |
+| `speed` | integer | no | `5` | `0..999`; battle initiative and speed-derived stats |
+| `class` | string | no | `""` | class id; empty/unknown falls back to the builtin "Wanderer" |
+| `skills` | array | no | empty | starting **learned** skill ids (must exist) |
+| `equipment` | object | no | `{}` | slot → item id: `weapon`, `armor`, `accessory`; must reference an item of the matching kind |
+| `skill_points` | integer | no | `0` | `0..9999`; starting unspent skill points |
+| `items` | object | no | `{}` | item id → positive integer count; ids must exist |
 
 ```json
 "player": {
-  "name": "Wanderer", "glyph": "@",
-  "level": 1, "hp": 60, "mp": 20, "atk": 8, "def": 4, "gold": 30, "xp": 0,
+  "name": "Wanderer", "glyph": "@", "level": 1,
+  "hp": 60, "mp": 20, "atk": 8, "def": 4, "gold": 30, "xp": 0,
+  "speed": 5, "class": "warrior", "skill_points": 1,
+  "skills": [], "equipment": { "weapon": "rusty_sword" },
   "items": { "potion": 2 }
 }
 ```
 
-### 4.4 `items`
+Starting equipment items are automatically put into the inventory (count 1) if
+they are not already given by `items`. Choosing a class on the class-select
+screen also learns that class's `skills`.
 
-Optional array of item definitions. Item ids must be unique.
+### 3.4 `items`
+
+Optional array. Item ids must be unique. 1.1 adds colours and equipment.
 
 | Field | Type | Required | Default | Constraints |
 | --- | --- | --- | --- | --- |
 | `id` | string | **yes** | — | slug, unique |
 | `name` | string | **yes** | — | non-empty |
 | `glyph` | string | no | `"!"` | one terminal cell |
-| `description` | string | no | `""` | item description on the items screen |
-| `price` | integer | no | `0` | `0..9999999`; informational — shops are script-authored |
-| `kind` | string | no | `"key"` | `"heal"`, `"mana"` or `"key"` |
+| `color` | string | no | none | `#rgb` or `#rrggbb` |
+| `description` | string | no | `""` | inventory description |
+| `price` | integer | no | `0` | `0..9999999`; informational only (shops are scripted) |
+| `kind` | string | no | `"key"` | `heal`, `mana`, `key`, `weapon`, `armor`, `accessory` |
 | `amount` | integer | no | `0` | `0..9999`; `heal`/`mana` require `>= 1` |
+| `bonus_hp` | integer | no | `0` | `-999..9999` equipment bonus |
+| `bonus_mp` | integer | no | `0` | `-999..9999` |
+| `bonus_atk` | integer | no | `0` | `-999..9999` |
+| `bonus_def` | integer | no | `0` | `-999..9999` |
+| `bonus_speed` | integer | no | `0` | `-99..999` |
+| `skills` | array | no | empty | skills granted **while equipped**; must exist |
 
 How kinds behave:
 
-* `heal` — usable in the field and in battle: restores `amount` HP, clamped to
-  `max_hp`, consumes one.
-* `mana` — same but restores MP.
-* `key` — listed in the inventory but cannot be used; used for quest items and
-  as a `take` target.
+* `heal` / `mana` — consumable in the field and in battle; restores `amount`
+  HP/MP; consumes one. See [inventory.md](inventory.md).
+* `key` — listed in the inventory but cannot be used; quest items.
+* `weapon` / `armor` / `accessory` — equipment for the matching slot. Stat
+  bonuses apply while equipped; a `skills` list grants those active skills in
+  battle. Equipment items must not have `amount > 0` (validation error
+  `equipment item "x" cannot have an "amount"`).
 
 ```json
 "items": [
-  { "id": "potion", "name": "Potion", "glyph": "!", "price": 20,
+  { "id": "potion", "name": "Potion", "glyph": "!", "color": "#ff8080",
     "description": "A bitter herb draught. Restores 25 HP.",
-    "kind": "heal", "amount": 25 },
+    "price": 20, "kind": "heal", "amount": 25 },
+  { "id": "iron_sword", "name": "Iron Sword", "glyph": "/", "color": "#c0c0ff",
+    "description": "+4 attack while equipped.", "price": 45, "kind": "weapon",
+    "bonus_atk": 4 },
   { "id": "ember_shard", "name": "Ember Shard", "glyph": "*",
     "description": "A shard of living ember.", "kind": "key" }
 ]
 ```
 
-### 4.5 `enemies`
+### 3.5 `enemies`
 
-Optional array of enemy definitions. Enemy ids must be unique.
+Optional array. Enemy ids must be unique. 1.1 adds colours, MP, speed, movement
+range, skills and custom AI.
 
 | Field | Type | Required | Default | Constraints |
 | --- | --- | --- | --- | --- |
 | `id` | string | **yes** | — | slug, unique |
-| `name` | string | **yes** | — | non-empty; shown in battle |
-| `glyph` | string | no | `"?"` | one terminal cell; drawn in a 3×3 block in battle |
+| `name` | string | **yes** | — | non-empty; battle log and status panel |
+| `glyph` | string | no | `"?"` | one terminal cell |
+| `color` | string | no | none | `#rgb` or `#rrggbb` |
 | `hp` | integer | **yes** | — | `1..999999` |
+| `mp` | integer | no | `0` | `0..9999` |
 | `atk` | integer | **yes** | — | `0..99999` |
 | `def` | integer | **yes** | — | `0..99999` |
+| `speed` | integer | no | `4` | `0..999`; initiative |
+| `move` | integer | no | `3` | `0..20`; battle movement budget |
+| `range` | integer | no | `1` | `1..20`; basic attack range |
 | `xp` | integer | no | `0` | `0..9999999`; granted on victory |
 | `gold` | integer | no | `0` | `0..9999999`; granted on victory |
-| `drops` | array | no | empty | drop definitions, see below |
+| `skills` | array | no | empty | active skills the AI may use (must exist) |
+| `ai` | array | no | empty | AI rules, §3.5.1 |
+| `drops` | array | no | empty | `{ "item": <defined id>, "chance": 0.0..1.0 }` |
 
-Each drop object has exactly `item` (string, required, must be a defined item id)
-and `chance` (number `0.0..1.0`, required). The chance is rolled once per
-victory; on success one of the item is added.
+#### 3.5.1 AI rules
+
+Each rule is an object:
+
+| Field | Type | Required | Default | Constraints |
+| --- | --- | --- | --- | --- |
+| `when` | string | no | always | condition expression evaluated at runtime (see [combat.md](combat.md#8-ai-rules)); **not validated by `--check`** |
+| `action` | string | **yes** | — | `attack`, `skill`, `move`, `flee`, `wait` |
+| `target` | string | no | `"nearest"` | `nearest`, `weakest`, `random`, `self` |
+| `skill` | string | no | `""` | skill id, required when `action` is `"skill"` |
+| `priority` | integer | no | `0` | parsed and range-checked, currently ignored: rules are tried in list order |
+
+Rules are evaluated in order; the first applicable rule is used. An invalid
+`target` is a validation error. An invalid or unknown `when` expression is **not**
+a validation error — the rule is skipped at runtime, and if no rule applies the
+AI falls back to "attack the nearest enemy". See
+[combat.md](combat.md#8-ai-rules) for all condition variables and action semantics.
 
 ```json
 "enemies": [
-  { "id": "boar", "name": "Ashen Boar", "glyph": "b",
-    "hp": 20, "atk": 6, "def": 2, "xp": 8, "gold": 6,
-    "drops": [ { "item": "potion", "chance": 0.3 } ] }
+  { "id": "wisp", "name": "Wisp", "glyph": "w", "color": "#80c0ff",
+    "hp": 10, "mp": 5, "atk": 3, "def": 1, "speed": 6, "move": 3, "range": 2,
+    "xp": 4, "gold": 2, "skills": ["spark"],
+    "ai": [
+      { "when": "self.hp_pct < 30", "action": "flee" },
+      { "when": "distance > 2", "action": "move", "target": "nearest" },
+      { "action": "skill", "skill": "spark", "target": "weakest" },
+      { "action": "attack", "target": "nearest" }
+    ],
+    "drops": [ { "item": "mana_draught", "chance": 0.2 } ] }
 ]
 ```
 
-Battle math (for balancing): player attack damage is
-`atk * 2 - enemy_def + random(-1..2)`, minimum 1. Enemy damage is
-`enemy_atk * 2 - player_def + random(-1..1)`, minimum 1, halved (rounded up,
-minimum 1) while the player is defending. Flee succeeds 50% of the time.
-Victory grants `xp` and `gold`, then levels up while
-`xp >= level * 20` (max level 99): each level adds `+8 max_hp`, `+4 max_mp`,
-`+2 atk`, `+1 def` and refills HP/MP.
+### 3.6 `skills`
 
-### 4.6 `music`
+Optional array of skill-tree definitions. Skill ids must be unique. Skills are
+**not** class-restricted in the data model: classes only list starting skills;
+the skill tree screen can learn any skill whose level/prerequisite/point
+requirements are met.
+
+| Field | Type | Required | Default | Constraints |
+| --- | --- | --- | --- | --- |
+| `id` | string | **yes** | — | slug, unique |
+| `name` | string | **yes** | — | non-empty |
+| `glyph` | string | no | `"*"` | one terminal cell |
+| `color` | string | no | none | `#rgb` or `#rrggbb` |
+| `description` | string | no | `""` | skill-tree detail pane |
+| `kind` | string | no | `"active"` | `active` or `passive` |
+| `target` | string | no | `"enemy"` | `enemy`, `ally`, `self`, `tile` |
+| `shape` | string | no | `"single"` | `single`, `radius`, `line`, `cross` |
+| `range` | integer | no | `1` | `1..20` (Chebyshev) |
+| `area` | integer | no | `0` | `0..5`; radius/line/cross size |
+| `power` | integer | no | `0` | `-999..9999`; damage bonus or heal amount |
+| `mp` | integer | no | `0` | `0..9999` MP cost in battle |
+| `cooldown` | integer | no | `0` | `0..99` caster turns between uses |
+| `level` | integer | no | `1` | `1..99` required player level to learn |
+| `cost` | integer | no | `1` | `1..99` skill points to learn |
+| `requires` | array | no | empty | prerequisite skill ids (all must be learned first) |
+| `bonus_hp` | integer | no | `0` | `-999..9999` passive bonus while learned |
+| `bonus_mp` | integer | no | `0` | `-999..9999` |
+| `bonus_atk` | integer | no | `0` | `-999..9999` |
+| `bonus_def` | integer | no | `0` | `-999..9999` |
+| `bonus_speed` | integer | no | `0` | `-99..999` |
+
+`requires` is the JSON key (the C++ field is called `prerequisites`). Every
+listed prerequisite must be a defined skill. Passive bonuses only apply to
+skills the player has **learned**; a passive skill granted by equipment still
+shows in the tree as granted but does not add its bonuses.
+
+```json
+"skills": [
+  { "id": "slash", "name": "Slash", "glyph": "/", "color": "#ffd060",
+    "kind": "active", "target": "enemy", "shape": "single",
+    "range": 1, "power": 4, "mp": 0, "cooldown": 0, "level": 1, "cost": 1 },
+  { "id": "cleave", "name": "Cleave", "glyph": "*", "color": "#ff8040",
+    "description": "Sweeps every foe within one tile of the target.",
+    "kind": "active", "target": "enemy", "shape": "radius",
+    "range": 1, "area": 1, "power": 3, "mp": 4, "cooldown": 1,
+    "level": 1, "cost": 1, "requires": ["slash"] },
+  { "id": "toughness", "name": "Toughness", "glyph": "#",
+    "kind": "passive", "target": "self", "shape": "single",
+    "level": 1, "cost": 1, "requires": ["slash"],
+    "bonus_hp": 10, "bonus_def": 2 }
+]
+```
+
+### 3.7 `classes`
+
+Optional array. Class ids must be unique. A scenario with **more than one**
+class shows a class-select screen for a new game; with zero or one class the
+game starts immediately (with that class, or the builtin Wanderer if none).
+
+| Field | Type | Required | Default | Constraints |
+| --- | --- | --- | --- | --- |
+| `id`, `name` | string | **yes** | — | slug (unique) / non-empty |
+| `glyph` | string | no | `"?"` | one terminal cell |
+| `color` | string | no | none | hex colour |
+| `description` | string | no | `""` | class-select screen |
+| `bonus_hp` … `bonus_def` | integer | no | `0` | `-999..9999`; added over the player's base stats |
+| `bonus_speed` | integer | no | `0` | `-99..999` |
+| `growth_hp` … `growth_def` | integer | no | `8,4,2,1` | `0..999` per level above 1 |
+| `growth_speed` | integer | no | `0` | `0..99` |
+| `move` | integer | no | `3` | `1..20` battle movement budget |
+| `range` | integer | no | `1` | `1..20` basic attack range |
+| `skills` | array | no | empty | starting skills (must exist) |
+
+```json
+"classes": [
+  { "id": "warrior", "name": "Warrior", "glyph": "W", "color": "#e0a050",
+    "description": "Ash and iron.", "bonus_hp": 15, "bonus_atk": 4,
+    "bonus_def": 3, "bonus_speed": 1, "growth_hp": 8, "growth_mp": 2,
+    "growth_atk": 2, "growth_def": 2, "growth_speed": 0,
+    "move": 4, "range": 1, "skills": ["slash"] }
+]
+```
+
+### 3.8 `achievements`
+
+Optional array. Achievement ids must be unique. Achievements form a tree via
+`parent`; unlocking a child requires its parent to be unlocked first.
+
+| Field | Type | Required | Default | Constraints |
+| --- | --- | --- | --- | --- |
+| `id`, `name` | string | **yes** | — | slug (unique) / non-empty |
+| `glyph` | string | no | `"*"` | one terminal cell |
+| `color` | string | no | none | hex colour |
+| `description` | string | no | `""` | detail pane |
+| `parent` | string | no | `""` | achievement id or empty for a root; must exist |
+| `hidden` | boolean | no | `false` | hidden until unlocked (not listed in the tree before) |
+
+Unlock from a script with `achievement <id>`; progress is stored in the
+per-scenario profile and shown on the achievements screen (`Y`). See
+[progression.md](progression.md#6-achievements).
+
+```json
+"achievements": [
+  { "id": "first_win", "name": "First Blood", "glyph": "*",
+    "color": "#ffd060", "description": "Win your first battle." },
+  { "id": "boar_slayer", "name": "Boar Slayer", "glyph": "b",
+    "description": "Defeat the Ashen Boar.", "parent": "first_win" },
+  { "id": "ash_walker", "name": "Ash Walker", "glyph": "?",
+    "description": "Find the hidden cache.", "parent": "first_win",
+    "hidden": true }
+]
+```
+
+### 3.9 `actors` and `party`
+
+`actors` are recruitable party members (NOCs that fight with the player).
+`party` lists the actor ids that start in the party.
+
+| Field | Type | Required | Default | Constraints |
+| --- | --- | --- | --- | --- |
+| `id`, `name` | string | **yes** | — | slug (unique) / non-empty |
+| `glyph` | string | no | `"?"` | one terminal cell |
+| `color` | string | no | none | hex colour |
+| `class` | string | no | `""` | class id; bonuses/growth apply to the actor |
+| `description` | string | no | `""` | |
+| `level` | integer | no | `1` | `1..99` |
+| `hp` | integer | no | `30` | `1..9999` base |
+| `mp` | integer | no | `0` | `0..9999` base |
+| `atk` | integer | no | `4` | `0..9999` base |
+| `def` | integer | no | `2` | `0..9999` base |
+| `speed` | integer | no | `5` | `0..999` base |
+| `skills` | array | no | empty | active skills used in battle (must exist) |
+
+Actors are always player-controlled in battle (like the player); their stats are
+derived exactly like the player's (base + class bonus + growth for
+`level - 1`). Recruit with `join <actor-id>` and dismiss with `leave <actor-id>`;
+the party is stored in the save file. `party_size` counts the player plus party
+actors. Actors are **not** listed as separate entities on maps.
+
+```json
+"actors": [
+  { "id": "lyra", "name": "Lyra", "glyph": "L", "color": "#80c0ff",
+    "class": "mage", "description": "A wandering mage.", "level": 1,
+    "hp": 26, "mp": 20, "atk": 3, "def": 1, "speed": 8,
+    "skills": ["firebolt", "mend"] }
+],
+"party": []
+```
+
+### 3.10 `encounters`
+
+Optional array of pre-built battles (enemy groups with terrain and settings).
+They are used by `battle <encounter-id>`; `battle <enemy-id>` also works and
+starts a single-enemy battle on the default grid.
+
+| Field | Type | Required | Default | Constraints |
+| --- | --- | --- | --- | --- |
+| `id` | string | **yes** | — | slug, unique |
+| `name` | string | no | `""` | battle header title |
+| `music` | string | no | none | music name; must exist; battles otherwise use the `battle` track |
+| `enemies` | array | **yes** | — | at least one defined enemy id; duplicates are allowed (two of the same enemy) |
+| `allies` | array | no | empty | extra actor ids that join **in addition to** the current party for this battle only |
+| `can_flee` | boolean | no | `true` | whether the Leave action may succeed |
+| `escape_distance` | integer | no | `7` | `1..30`; flee/disengage distance (see [combat.md](combat.md)) |
+| `terrain` | array | no | empty | battle grid rows; only `#` (solid) and `.` (floor); all rows the same width, 1..30 columns, 1..14 rows |
+
+If `terrain` is omitted the battle uses the default **14×8** grid. With terrain,
+the grid is exactly the terrain's width × height. `#` tiles block movement and
+are drawn as `#`; all other tiles are floor.
+
+```json
+"encounters": [
+  { "id": "boar_ambush", "name": "Ashen Ambush", "music": "battle",
+    "enemies": ["boar"], "allies": [], "can_flee": true,
+    "escape_distance": 7,
+    "terrain": [
+      "..............",
+      "..............",
+      "....##...##...",
+      "..............",
+      "..............",
+      "....##...##...",
+      "..............",
+      ".............."
+    ] }
+]
+```
+
+### 3.11 `music`
 
 Optional object mapping a **music name** (slug) to a **path inside the archive**
-(non-empty string, normally `music/<something>.wav`). Files must exist and be
-valid PCM WAV, at most 16 MiB each. Music names that scripts/maps reference must
-be defined here.
+(non-empty string). Files must exist in the package and be valid PCM WAV, at
+most 16 MiB each. Names referenced by maps, encounters or scripts must be
+defined here.
 
 ```json
 "music": {
@@ -304,15 +527,65 @@ be defined here.
 
 Two names have built-in meaning:
 
-* `title` — starts playing automatically on the title screen (first load and
-  when returning to the title), if defined.
-* `battle` — played automatically when a `battle` begins, if defined; the
-  previous track is restored when the battle ends.
+* `title` — plays on the title screen (first load and when returning to it).
+* `battle` — plays when a battle begins unless the encounter sets its own
+  `music`; the previous track is restored when the battle ends.
 
-Maps may choose a track (`"music": "village"` on the map); scripts can switch
-tracks with `music <name>` or stop playback with `music stop`.
+Maps may choose a track (`"music": "village"` on the map); scripts switch tracks
+with `music <name>` / `music stop`.
 
-### 4.7 `permissions`
+### 3.12 `ui` — scenario UI customization
+
+All fields are optional; defaults reproduce the monochrome 1.1 look. Detailed
+guidance and a full palette example are in [customization.md](customization.md).
+
+| Field | Type | Default | Values |
+| --- | --- | --- | --- |
+| `borders` | string | `"single"` | `single`, `double`, `none` (panel borders) |
+| `map_frame` | string | `"none"` | `none`, `single`, `double` (frame around the map viewport) |
+| `dialogue_position` | string | `"bottom"` | `bottom`, `top` |
+| `show_hud` | boolean | `true` | top bar with name/level/HP/MP/gold |
+| `show_hints` | boolean | `true` | bottom hint bar on the explore screen |
+| `show_playtime` | boolean | `true` | playtime segment in the HUD |
+| `cursor_glyph` | string | `"+"` | one terminal cell; mouse-hover highlight on the map |
+| `title_art` | array | empty | up to 12 strings, each ≤160 bytes; replaces the default title logo |
+| `palette` | object | empty | role → `#rgb`/`#rrggbb`; see below |
+
+Allowed palette roles (any other role is a validation error):
+
+`text`, `dim`, `border`, `panel`, `title`, `accent`, `player`, `npc`, `enemy`,
+`item`, `hp`, `mp`, `gold`, `damage`, `heal`, `dialogue`, `speaker`, `toast`,
+`cursor`, `map_bg`, `range`, `area`, `grid`.
+
+Missing roles fall back to monochrome ink styles, so palettes can be partial.
+The scenario info screen lists the active `ui` settings.
+
+```json
+"ui": {
+  "borders": "double",
+  "map_frame": "single",
+  "dialogue_position": "bottom",
+  "show_hud": true,
+  "show_hints": true,
+  "show_playtime": false,
+  "cursor_glyph": "*",
+  "title_art": [ " D O C S   D E M O ", " a reference example " ],
+  "palette": {
+    "text": "#d8d8e0", "dim": "#707080", "border": "#8a7a68",
+    "panel": "#101018", "title": "#ffc860", "accent": "#60c0ff",
+    "player": "#ffffff", "npc": "#a0ffa0", "enemy": "#ff8080",
+    "item": "#ffd060", "hp": "#60ff60", "mp": "#60a0ff",
+    "gold": "#ffd060", "damage": "#ff6060", "heal": "#60ff60",
+    "dialogue": "#ffffff", "speaker": "#ffd060", "toast": "#c0ffff",
+    "cursor": "#ffd060", "map_bg": "#08080c", "range": "#4060a0",
+    "area": "#a04040", "grid": "#303040"
+  }
+}
+```
+
+There is no per-map UI override: `ui` exists only at the manifest level.
+
+### 3.13 `permissions`
 
 Optional object. Both fields are optional.
 
@@ -321,40 +594,40 @@ Optional object. Both fields are optional.
 | `exec` | boolean | `false` | allow `exec` |
 | `files` | string | `"none"` | `none`, `read`, `write` |
 
-`files: "write"` implies read access. A scenario is **dangerous** if
-`exec` is true or `files` is not `none`. If a script uses `exec` without
-`permissions.exec`, or `read_file`/`write_file` without a matching `files`
-level, validation fails. See [security.md](security.md) for the full story.
+`files: "write"` implies read access. A package is **dangerous** if `exec` is
+true or `files` is not `none`. Scripts that use `exec` without
+`permissions.exec`, `read_file` without file read access, or `write_file`
+without `write` fail compilation. See [security.md](security.md).
 
 ```json
 "permissions": { "exec": true, "files": "read" }
 ```
 
-## 5. `maps/<id>.json`
+## 4. `maps/<id>.json`
 
 One file per map. `id` must equal the file name without `.json`. The root keys
 are exactly: `format, id, name, music, legend, tiles, exits, npcs, triggers,
 on_enter`.
 
-All coordinates are **0-based**, `x` is the column (left→right) and `y` is the
-row (top→bottom). `width` and `height` are derived from `tiles`.
+All coordinates are **0-based**, `x` is the column and `y` the row. `width` and
+`height` are derived from `tiles`.
 
-### 5.1 Top-level map fields
+### 4.1 Top-level map fields
 
 | Field | Type | Required | Default | Constraints |
 | --- | --- | --- | --- | --- |
 | `format` | integer | no | `1` | must be `1` if present |
 | `id` | string | **yes** | — | slug; must match the file name |
-| `name` | string | **yes** | — | non-empty; shown in the HUD and saves |
-| `music` | string | no | none | music name; must be defined in `music` |
-| `legend` | object | **yes** | — | non-empty; see 5.2 |
+| `name` | string | **yes** | — | non-empty; HUD and saves |
+| `music` | string | no | none | music name; must be defined |
+| `legend` | object | **yes** | — | non-empty; §4.2 |
 | `tiles` | array | **yes** | — | 1..256 row strings, all the same length 1..256 |
-| `exits` | array | no | empty | see 5.3 |
-| `npcs` | array | no | empty | see 5.4 |
-| `triggers` | array | no | empty | see 5.5 |
+| `exits` | array | no | empty | §4.3 |
+| `npcs` | array | no | empty | §4.4 |
+| `triggers` | array | no | empty | §4.5 |
 | `on_enter` | string | no | none | script path `scripts/....gfs`; must exist |
 
-`format` must be `1` if present. The map `id` mismatch is a classic error:
+A map `id` that does not match the file name is a classic error:
 
 ```text
 CHECK FAILED
@@ -362,213 +635,183 @@ scenario validation failed with 1 error(s):
   - maps/village.json: field "id" must match the file name (expected "village")
 ```
 
-### 5.2 `legend` and `tiles`
+### 4.2 `legend` and `tiles`
 
-`legend` is an object whose **keys are exactly one Unicode code point** — the
-character used in the `tiles` strings. Every entry is an object:
+`legend` is an object whose **keys are exactly one Unicode code point** used in
+the `tiles` strings. Every entry is an object:
 
 | Field | Type | Required | Default | Constraints |
 | --- | --- | --- | --- | --- |
-| `glyph` | string | no | the legend key | exactly one terminal cell wide; what is actually drawn |
+| `glyph` | string | no | the legend key | exactly one terminal cell; drawn |
 | `solid` | boolean | no | `false` | true = blocks movement |
 | `name` | string | no | `""` | informational |
+| `fg` | string | no | none | `#rgb`/`#rrggbb` foreground colour (1.1) |
+| `bg` | string | no | none | `#rgb`/`#rrggbb` background colour (1.1) |
 
-`tiles` is an array of strings. Rules:
+`tiles` rules:
 
-* between 1 and 256 rows;
-* each row between 1 and 256 code points;
-* every row has exactly the same number of **code points** (not bytes);
+* 1..256 rows, each 1..256 code points;
+* all rows have the same number of **code points**;
 * every character used in the rows must have a legend entry;
-* the glyph drawn for a tile is the legend's `glyph` (which may differ from the
-  key character). It must render one cell wide.
-
-A minimal example:
+* the drawn glyph may differ from the legend key but must render one cell wide.
 
 ```json
 "legend": {
-  "#": { "glyph": "█", "solid": true, "name": "Stone wall" },
-  ".": { "glyph": "·", "solid": false, "name": "Floor" }
+  "#": { "glyph": "#", "solid": true, "name": "Wall" },
+  ".": { "glyph": ".", "solid": false, "name": "Floor", "fg": "#707080" },
+  ",": { "glyph": "'", "solid": false, "name": "Grass", "fg": "#60c060" },
+  "~": { "glyph": "~", "solid": true, "name": "Water", "fg": "#4080ff", "bg": "#001030" }
 },
 "tiles": [
   "######",
   "#....#",
-  "#....#",
+  "#..,.#",
   "######"
 ]
 ```
 
-Use code-point columns when designing maps: a Japanese or emoji glyph in a
-legend entry is fine for `glyph` **only if it renders one cell wide** (CJK wide
-characters do not). The rect check counts code points, so rows containing wide
-characters would draw misaligned; keep legend keys and row characters to
-one-cell glyphs.
+### 4.3 `exits`
 
-### 5.3 `exits`
-
-An exit is a walkable tile that teleports the player when they step onto it.
+An exit is a walkable tile that teleports the player when stepped onto.
 
 | Field | Type | Required | Default | Constraints |
 | --- | --- | --- | --- | --- |
-| `x` | integer | **yes** | — | `0..255`, in bounds |
-| `y` | integer | **yes** | — | `0..255`, in bounds |
+| `x`, `y` | integer | **yes** | — | `0..255`, in bounds, walkable |
 | `to` | string | **yes** | — | target map id (slug) |
-| `tx` | integer | **yes** | — | `0..255`; target in bounds |
-| `ty` | integer | **yes** | — | `0..255`; target in bounds |
+| `tx`, `ty` | integer | **yes** | — | target in bounds and walkable |
 | `facing` | string | no | `"down"` | facing after arrival |
 
-Validation:
-
-* the exit tile must be walkable and inside the map;
-* no two exits/triggers may share a tile;
-* the target map must exist and `(tx,ty)` must be inside it and walkable;
-* the packer additionally warns if the target tile holds an NPC.
-
-```json
-"exits": [
-  { "x": 8, "y": 0, "to": "ruins", "tx": 10, "ty": 13, "facing": "up" },
-  { "x": 8, "y": 14, "to": "village", "tx": 12, "ty": 1, "facing": "down" }
-]
-```
+Validation: no two exits/triggers share a tile; the target map must exist; the
+target tile must be in bounds and walkable.
 
 Walking onto an exit runs the target map's `on_enter` hook and then any
-`"mode": "enter"` trigger on the arrival tile. (A script `warp` does **not** run
-`on_enter`; see [script-reference.md](script-reference.md#warp).)
+`"mode": "enter"` trigger on the arrival tile. A script `warp` does **not** run
+`on_enter` (see [script-reference.md](script-reference.md#warp)).
 
-### 5.4 `npcs`
+### 4.4 `npcs`
 
 | Field | Type | Required | Default | Constraints |
 | --- | --- | --- | --- | --- |
 | `id` | string | **yes** | — | slug, unique in this map |
-| `name` | string | **yes** | — | non-empty; shown in dialogue/errors |
+| `name` | string | **yes** | — | non-empty |
 | `glyph` | string | no | `"?"` | one terminal cell |
-| `x` | integer | **yes** | — | `0..255`, in bounds |
-| `y` | integer | **yes** | — | `0..255`, in bounds |
-| `facing` | string | no | `"down"` | initial facing (visual only) |
+| `color` | string | no | none | `#rgb`/`#rrggbb` (1.1) |
+| `x`, `y` | integer | **yes** | — | `0..255`, in bounds, walkable tile |
+| `facing` | string | no | `"down"` | visual only |
 | `solid` | boolean | no | `true` | solid NPCs block movement |
-| `script` | string | no | — | `scripts/...gfs` path; must exist if set |
+| `script` | string | no | — | `scripts/...gfs`; must exist if set |
 
-Rules:
+Rules: the NPC tile must be walkable; two NPCs may not share a tile; NPCs,
+exits and triggers cannot share tiles; the start position may not contain an
+NPC. Confirm while facing an adjacent solid NPC (or standing on a non-solid
+one) runs its script; NPCs without a script show a toast.
 
-* the NPC tile must be walkable (draw the NPC glyph on top of a walkable tile,
-  not by putting `G` into `tiles`);
-* two NPCs may not share a tile;
-* the packer rejects an NPC sharing a tile with an exit;
-* the start position may not contain an NPC.
-
-Interacting: press Confirm while facing the NPC (or while standing on a
-non-solid NPC's tile). A solid NPC is talked to from an adjacent tile; walking
-into it only turns the player toward it. The NPC's `facing` is purely cosmetic —
-dialogue always works from any adjacent side. If an NPC has no script, Confirm
-shows a "has nothing to say" toast.
-
-### 5.5 `triggers`
+### 4.5 `triggers`
 
 | Field | Type | Required | Default | Constraints |
 | --- | --- | --- | --- | --- |
 | `id` | string | **yes** | — | slug, unique in this map |
-| `x` | integer | **yes** | — | `0..255`, in bounds |
-| `y` | integer | **yes** | — | `0..255`, in bounds |
-| `mode` | string | no | `"enter"` | `"enter"` or `"interact"` |
+| `x`, `y` | integer | **yes** | — | `0..255`, in bounds, walkable |
+| `mode` | string | no | `"enter"` | `enter` or `interact` |
 | `once` | boolean | no | `false` | fire at most once per save |
-| `script` | string | **yes** | — | `scripts/...gfs` path; must exist |
+| `script` | string | **yes** | — | `scripts/...gfs`; must exist |
 
-Rules:
+`enter` fires automatically when the player steps onto the tile; `interact`
+fires on Confirm while standing on the tile (an NPC interaction takes priority).
+With `once: true` the engine records the trigger as fired **before** running the
+script and stores it in the save, so it will not fire again. A trigger may not
+share a tile with an exit, another trigger or an NPC.
 
-* the trigger tile must be walkable and in bounds;
-* no trigger may share a tile with an exit, another trigger, or an NPC;
-* `"enter"` fires automatically when the player steps onto the tile (after an
-  exit has been handled; use one or the other on a given tile);
-* `"interact"` fires when the player presses Confirm while standing on the tile
-  — but only if Confirm did not first interact with an NPC (facing or standing
-  on one takes priority);
-* with `"once": true`, the engine records the trigger as fired **before**
-  running its script and stores it in the save file, so it will not fire again
-  even if the script fails or the player leaves without finishing it.
+### 4.6 `on_enter`
 
-A trigger whose tile is not walkable is a validation error. Triggers cannot be
-placed on an exit tile; use a script `warp` inside the trigger when you need a
-conditional gate.
+Runs whenever the map becomes active through normal movement: on a new game on
+the start map, or when walking onto an exit that targets this map. It does
+**not** run for a script `warp` and does not run when a save is loaded. Use a
+flag guard for one-time intros.
 
-### 5.6 `on_enter`
-
-An optional script path. It runs whenever the map becomes active through
-**normal movement**:
-
-* when a new game starts on the start map;
-* when the player walks onto an exit that targets this map.
-
-It does **not** run when a script uses `warp`, nor when a save is loaded. A
-one-time intro uses a flag guard (see
-[cookbook.md](cookbook.md#9-first-visit-intro-guard)).
-
-### 5.7 Map validation gotchas
-
-These are the errors authors hit most often, all verified against the engine:
-
-| Message | Cause |
-| --- | --- |
-| `tiles[N] has X columns, expected Y` | one row's code-point width differs |
-| `tiles[N][M] uses undefined tile glyph "Z"` | a row character missing from `legend` |
-| `field "id" must match the file name (expected "village")` | map id ≠ file stem |
-| `npc tile must be walkable` | NPC placed on a solid tile |
-| `trigger tile must be walkable` | trigger placed on a solid tile |
-| `exit tile must be walkable` | exit placed on a solid tile |
-| `another exit/trigger already occupies this tile` | duplicate occupancy |
-| `npc "elder" script references missing script "scripts/elder.gfs"` | missing `.gfs` |
-| `start position must be walkable` / `start position is occupied by an npc` | bad start |
-
-The packer also emits warnings (not errors) for unreachable NPCs/triggers/exits,
-unused legend entries and exit targets that hold an NPC. Treat warnings as hints:
-a gate that is permanently closed will show its trigger as unreachable.
-
-## 6. Validation pipeline
+## 5. Validation pipeline
 
 The engine validates before any content runs. There are two stages:
 
 1. **Package validation** (`Package::load`): ZIP structure, strict JSON, unknown
-   fields, manifest schema, map schema, WAV headers, cross references (maps,
-   scripts, items, enemies, music), start position.
-2. **Script compilation** (`compile_all`): every `.gfs` file under `scripts/` is
-   compiled, whether or not any map references it. This checks syntax, known
-   commands, balanced blocks, label targets, expression syntax, choice options,
-   and permission declarations.
+   fields, manifest schema, map schema, WAV headers, every cross-reference
+   (maps, scripts, items, enemies, skills, classes, actors, party, encounters,
+   achievements, music, starting equipment, AI skill ids), start position.
+2. **Script compilation** (`compile_all`): every `.gfs` in the package is
+   compiled, whether referenced or not. This checks syntax, known commands,
+   balanced blocks, labels/choice targets, expression syntax and known variable
+   names, and permission declarations.
 
-`--check` runs both stages and prints a report, then exits `0` (OK) or `1`
-(failure). It needs no terminal:
+`--check` runs both stages and prints a report; exit codes: `0` pass, `1`
+validation/load failure, `2` usage error.
 
-```sh
-./build/glyphforge --check games/emberfall.zip
+```text
+$ glyphforge --check games/emberfall.zip
+GlyphForge 1.1.0 scenario check
+  package  : games/emberfall.zip
+  id       : emberfall
+  title    : Emberfall
+  version  : 1.1.0
+  language : en
+  maps     : 3
+  scripts  : 10
+  music    : 5
+  items    : 8
+  enemies  : 3
+  skills   : 9
+  classes  : 2
+  actors   : 1
+  achieves : 4
+  encounters: 2
+  perms    : DANGEROUS (exec or file access requested)
+  compiled : 10 programs
+OK
 ```
-
-Exit codes: `0` pass, `1` validation/load failure, `2` usage error (for example
-`--check` without a path). Interactive loading performs the same checks; a
-failure opens an error screen describing the problem.
 
 Important behaviours:
 
 * **Unknown fields are errors** at every level (manifest, start, player, item,
-  enemy, drop, permissions, map, legend entry, exit, NPC, trigger). This is
-  deliberate typo protection: `"permisions"` does not silently do nothing.
-* **Strict JSON**: no comments, no trailing commas, no duplicate object keys, no
+  enemy, AI rule, drop, skill, class, achievement, actor, encounter, music,
+  permissions, `ui`, palette role, map, legend entry, exit, NPC, trigger).
+* **Strict JSON**: no comments, no trailing commas, no duplicate keys, no
   `NaN`/`Infinity`, at most 256 levels of nesting. A UTF-8 BOM is allowed.
-* **All scripts compile**, including unused ones. A broken script that no map
-  can reach still fails `--check`.
-* A package with zero usable maps fails even if `game.json` is valid.
+* **All scripts compile**, including unused ones.
+* A package with zero usable maps fails.
 * A `--check` report begins with `CHECK FAILED` (package stage) or
-  `SCRIPT CHECK FAILED` (script stage, after the package summary was printed).
+  `SCRIPT CHECK FAILED` (script stage, after the package summary).
 
-## 7. Items, inventory and item use
+Common validation messages:
 
-The engine tracks an inventory of item id → count (`0..9999`). `give` adds
-(with a cap of 9999), `take` removes (clamped at 0; the entry disappears at 0).
-The Items screen lists only items held with count > 0, in manifest order. `heal`
-and `mana` items are usable in the field and in battle; `key` items are listed
-with their description but are not usable.
+| Message | Cause |
+| --- | --- |
+| `field "id" must be a slug` | uppercase or other non-slug characters |
+| `unknown field "x"` | typo or a field the engine does not know |
+| `player references unknown class "rogue"` | `player.class` not defined |
+| `skill "cleave" references unknown skill "missing"` | bad `requires` |
+| `achievement "boar_slayer" has unknown parent "nope"` | bad `parent` |
+| `encounter warden references unknown enemy "wisp"` | bad encounter list |
+| `starting equipment weapon must be a weapon item` | slot/item kind mismatch |
+| `equipment item "wand" cannot have an "amount"` | equipment has `amount > 0` |
+| `enemies[0].ai[1]: field "target" must be nearest, weakest, random or self` | bad AI target |
+| `ui: unknown ui palette role "goldx"` | role not in the allowed list |
+| `ui: field "title_art" supports at most 12 lines` | too much title art |
+| `field "language" is too long` | over 16 bytes |
+| `terrain may only contain '#' and '.'` | invalid encounter terrain |
 
-`game.json` item `price` is informational. Shops are script-authored: see
-[cookbook.md](cookbook.md#3-script-authored-shop).
+## 6. Items, inventory and equipment
 
-## 8. Music and WAV requirements
+The engine tracks an inventory of item id → count (`0..9999`); `give` adds (cap
+9999), `take` removes (clamped at 0, entry disappears). The inventory screen
+(`E`) lists held items in manifest order. `heal`/`mana` items are usable in the
+field and in battle; `key` items are listed with their description but are not
+usable. Weapon/armor/accessory items are equipped rather than consumed; their
+stat bonuses and granted skills apply while equipped. Details and the exact
+equip/unequip rules are in [inventory.md](inventory.md).
+
+`game.json` item `price` is informational; shops are scripted (see
+[cookbook.md](cookbook.md)).
+
+## 7. Music and WAV requirements
 
 Each file referenced by the `music` table must be a **RIFF/WAVE PCM** file:
 
@@ -580,157 +823,240 @@ Each file referenced by the `music` table must be a **RIFF/WAVE PCM** file:
 * a non-empty `data` chunk;
 * file size ≤ 16 MiB.
 
-Any sample rate is accepted (the bundled files use 22050 Hz, 16-bit mono).
-Looping quality is an author concern: the engine loops the file as given. The
-shipped demos use 6-second loops generated by `tools/gen_music.py`.
+Any sample rate is accepted; the demos use 22050 Hz, 16-bit mono. Looping
+quality is an author concern: the engine loops the file as given. At playback
+time a missing audio device/backend is not fatal — the game continues silently.
+Windows uses `winmm`; POSIX tries `ffplay`, `mpv`, then `aplay`/`paplay`.
 
-Missing or invalid music is reported at validation time (not silently ignored):
+## 8. Dangerous permissions in the format
 
-```text
-CHECK FAILED
-scenario validation failed with 1 error(s):
-  - game.json: music "title": cannot read "music/title.wav": zip: entry not found: 'music/title.wav'
-```
-
-At playback time, a missing audio device or backend is **not** fatal: the game
-continues silently. Windows uses `winmm`; POSIX tries `ffplay`, `mpv`, then
-`aplay`/`paplay` if present.
-
-## 9. Dangerous permissions in the format
-
-`permissions.exec` and `permissions.files` are declarations. They must match
-what the scripts actually use — the compiler cross-checks every script:
+`permissions.exec` and `permissions.files` are declarations that the compiler
+cross-checks against the scripts:
 
 * any `exec` requires `permissions.exec: true`;
-* any `read_file` requires `permissions.files` of `"read"` or `"write"`;
-* any `write_file` requires `permissions.files: "write"`.
+* any `read_file` requires `files` of `"read"` or `"write"`;
+* any `write_file` requires `files: "write"`.
 
-If a package declares permissions but a given script never uses them, that is
-allowed (it only makes the consent screen scarier). The runtime trust decision
+Declaring permissions that are never used is legal. The runtime trust decision
 is separate from the declaration; see [security.md](security.md).
 
-## 10. Saves and configuration
+## 9. Saves, profiles and configuration
 
-Save data lives under the constant root `saves/` (relative to the engine's
-working directory, not the package), or under the directory given with
-`--saves DIR`:
+### 9.1 File layout
+
+Save data lives under `saves/` (relative to the engine's working directory) or
+under `--saves DIR`:
 
 ```text
 saves/
-  config.json                  global preferences
+  config.json                  global preferences (theme, UI language)
   <game-id>/
     meta.json                  {"last_slot": N}
-    slot1.json
-    slot2.json
-    slot3.json
+    slot1.json  slot2.json  slot3.json
+  profiles/<game-id>.json      persistent per-scenario profile
 ```
 
-* `config.json` currently stores `{"theme": "dark"|"light"}`. It is shared by
-  all scenarios.
-* Slots 1–3 per scenario id. Files are written atomically (temp file + rename).
-* Saving is only possible during exploration (pause menu → Save). The engine
-  refuses to save while a script, dialogue, choice, wait, battle or command
-  output is active.
-* `meta.json` remembers the most recent slot for the title screen's **Continue**
-  entry; if it is missing or stale, the engine falls back to the highest
-  existing slot.
-* Loading validates `game_id`, the scenario `version` (if both sides have one),
-  map/position validity and item references. A save from a different scenario
-  or version is rejected with a toast.
-* `var.*` variables and the in-progress script/battle state are **not** saved.
-  Put anything that must survive a save into `flag.*` or the inventory.
+Slots are 1–3 per scenario id; files are written atomically (temp + replace).
+Saving is only possible during exploration (pause menu → Save); the engine
+refuses to save while a script/dialogue/choice/wait/battle/output is active.
+`--saves DIR` isolates everything, including profiles.
 
-A save slot file looks like this (pretty-printed here; the engine writes 2-space
-indented JSON):
+### 9.2 Save file schema (format 1, 1.1)
+
+A 1.1 save slot adds `progression` and `party`; the rest is unchanged from 1.0.
+Example (the engine writes 2-space indented JSON):
 
 ```json
 {
   "format": 1,
-  "game_id": "emberfall",
-  "game_version": "1.0.0",
-  "saved_at": "2026-11-29T12:34:56Z",
-  "location": "Ember Village",
+  "game_id": "docs_demo",
+  "game_version": "1.1.0",
+  "saved_at": "2026-11-30T12:34:56Z",
+  "location": "Ashen Field",
   "level": 2,
-  "playtime_ms": 88000,
-  "map": "village",
-  "x": 11,
-  "y": 5,
-  "facing": "left",
+  "playtime_ms": 21000,
+  "map": "field",
+  "x": 2,
+  "y": 2,
+  "facing": "up",
   "player": {
-    "name": "Wanderer",
+    "name": "Tester",
     "level": 2,
-    "hp": 68,
-    "max_hp": 68,
-    "mp": 24,
-    "max_mp": 24,
-    "atk": 10,
-    "def": 5,
-    "gold": 116,
-    "xp": 13
+    "hp": 83,
+    "max_hp": 83,
+    "mp": 22,
+    "max_mp": 22,
+    "atk": 16,
+    "def": 9,
+    "speed": 7,
+    "gold": 30,
+    "xp": 0
   },
-  "inventory": [
-    { "item": "potion", "count": 6 }
+  "progression": {
+    "class": "warrior",
+    "skill_points": 1,
+    "learned_skills": ["cleave", "slash"],
+    "equipment": { "weapon": "rusty_sword" }
+  },
+  "party": [],
+  "inventory": [ { "item": "potion", "count": 1 } ],
+  "flags": [ { "key": "intro_seen", "value": true } ],
+  "fired_triggers": [ "field/cache" ]
+}
+```
+
+Notes:
+
+* `fired_triggers` entries are `<map-id>/<trigger-id>`; `flags` values may be
+  numbers, booleans or strings.
+* `player.max_hp`/`max_mp`/`atk`/`def`/`speed` are informational snapshots: on
+  load the engine **re-derives** them from the manifest, class, level,
+  equipment and learned passive skills, then restores `name`, `level`, `hp`,
+  `mp`, `gold`, `xp` and clamps HP/MP. Hand-editing max stats has no effect.
+* Loading validates: `game_id` must match; `game_version` must match when both
+  the save and the current manifest have a non-empty version; the map must exist
+  and the position be walkable; the class, learned skills, equipment slots and
+  items, party actors and inventory item ids must all exist in the current
+  package. A save from a different scenario/version is rejected with a toast.
+* `var.*` variables and in-progress script/battle state are **not** saved.
+* `battle.result`, `exec.exit`, `fs.ok` are session values, not saved.
+
+### 9.3 Profile file
+
+`saves/profiles/<game-id>.json` survives New Game and save deletion. It is
+created/updated on new game, achievement unlock, battle end, save and exit:
+
+```json
+{
+  "playthroughs": 3,
+  "total_playtime_ms": 184000,
+  "steps": 412,
+  "battles_won": 4,
+  "battles_lost": 1,
+  "battles_fled": 2,
+  "items_used": 6,
+  "deaths": 1,
+  "achievements": [ "first_steps", "boar_slayer" ]
+}
+```
+
+Missing/corrupt files load as a fresh profile; all counters are clamped to be
+non-negative. The Statistics screen (pause menu → Statistics) shows this data
+plus the current session's playtime/steps. See [progression.md](progression.md).
+
+### 9.4 `saves/config.json`
+
+```json
+{ "theme": "dark", "language": "en" }
+```
+
+Shared by all scenarios; written when the player toggles the theme, picks a UI
+language, or exits a session. `--theme` overrides the theme for that run.
+
+## 10. A complete minimal 1.1 package
+
+The following three files were packed with `glyphforge --pack` and accepted by
+`glyphforge --check` on 1.1.0. They use a class, a skill, an achievement, an AI
+enemy and an encounter with terrain.
+
+`game.json`:
+
+```json
+{
+  "format": 1,
+  "id": "mini_demo",
+  "title": "Mini Demo",
+  "language": "en",
+  "theme": "dark",
+  "start": { "map": "room", "x": 2, "y": 2, "facing": "down" },
+  "player": {
+    "name": "Hero",
+    "hp": 40,
+    "atk": 6,
+    "def": 2,
+    "gold": 5,
+    "speed": 5,
+    "class": "warrior",
+    "skill_points": 1,
+    "skills": [],
+    "equipment": { "weapon": "rusty_sword" },
+    "items": { "potion": 1 }
+  },
+  "items": [
+    { "id": "potion", "name": "Potion", "glyph": "!", "kind": "heal", "amount": 20 },
+    { "id": "rusty_sword", "name": "Rusty Sword", "glyph": "/", "kind": "weapon", "bonus_atk": 2 }
   ],
-  "flags": [
-    { "key": "quest_started", "value": true },
-    { "key": "gold_earned", "value": 50 },
-    { "key": "last_giver", "value": "Maeve" }
+  "skills": [
+    { "id": "slash", "name": "Slash", "kind": "active", "target": "enemy",
+      "shape": "single", "range": 1, "power": 3, "cost": 1 }
   ],
-  "fired_triggers": [
-    "forest/boar_ambush",
-    "village/cache"
+  "classes": [
+    { "id": "warrior", "name": "Warrior", "glyph": "W", "bonus_hp": 10,
+      "bonus_atk": 2, "move": 3, "range": 1, "skills": ["slash"] }
+  ],
+  "achievements": [
+    { "id": "first_win", "name": "First Win", "description": "Win a battle." }
+  ],
+  "enemies": [
+    { "id": "slime", "name": "Slime", "glyph": "s", "hp": 10, "atk": 2,
+      "def": 0, "speed": 3, "xp": 2, "gold": 1,
+      "ai": [
+        { "when": "distance > 1", "action": "move", "target": "nearest" },
+        { "action": "attack", "target": "nearest" }
+      ] }
+  ],
+  "encounters": [
+    { "id": "slime_fight", "name": "Slime Fight", "enemies": ["slime"],
+      "terrain": ["........", "..#.....", "........", "........"] }
+  ],
+  "ui": {
+    "borders": "single",
+    "map_frame": "single",
+    "title_art": [" MINI DEMO "]
+  },
+  "permissions": { "exec": false, "files": "none" }
+}
+```
+
+`maps/room.json`:
+
+```json
+{
+  "format": 1,
+  "id": "room",
+  "name": "Small Room",
+  "legend": {
+    "#": { "glyph": "#", "solid": true, "name": "Wall" },
+    ".": { "glyph": ".", "solid": false, "name": "Floor" }
+  },
+  "tiles": [
+    "##########",
+    "#........#",
+    "#........#",
+    "#........#",
+    "#........#",
+    "#........#",
+    "#........#",
+    "##########"
+  ],
+  "npcs": [
+    { "id": "guide", "name": "Guide", "glyph": "G", "x": 3, "y": 3,
+      "script": "scripts/guide.gfs" }
   ]
 }
 ```
 
-`fired_triggers` entries are `<map-id>/<trigger-id>`. `flags` values may be
-numbers, booleans or strings. Inventory entries with count 0 are omitted.
+`scripts/guide.gfs`:
 
-## 11. `--check` reference
-
-```text
-Usage: glyphforge --check <scenario.zip>
+```gfs
+say "Guide" "Welcome to the mini demo."
+battle slime_fight
+if battle.result == "win"
+    achievement first_win
+    notify "You won in {battle.rounds} rounds."
+end
+say "Guide" "Goodbye."
 ```
-
-* no terminal required;
-* prints the package summary (id, title, version, map/script/music/item/enemy
-  counts, dangerous-permission status);
-* on success prints `OK` and exits 0;
-* on package failure prints `CHECK FAILED` plus the error report and exits 1;
-* on script failure prints `SCRIPT CHECK FAILED` plus one
-  `path:line: message` per error and exits 1;
-* missing path / usage problems exit 2.
-
-Use it in CI:
-
-```sh
-for pkg in games/*.zip; do ./build/glyphforge --check "$pkg" || exit 1; done
-```
-
-## 12. Unknown-field behaviour (important)
-
-Every JSON object is validated against an explicit allow-list. Anything else is
-an error, even when it looks harmless:
-
-```text
-CHECK FAILED
-scenario validation failed with 1 error(s):
-  - game.json: unknown field "formt"
-```
-
-This applies to `game.json`, `start`, `player`, each item, each enemy, each
-drop, `permissions`, each map, each legend entry, each exit, each NPC and each
-trigger. If you add a field that the engine does not know, `--check` will tell
-you immediately. Comment-style keys such as `"_comment"` are also rejected; put
-explanations in `description`/`credits`, in the source tree outside the package,
-or in `.gfs` script comments.
-
-## 13. A complete manifest and map
-
-A complete verified pair is printed in full in
-[quickstart.md](quickstart.md#3-make-a-scenario-source-tree). For a large,
-comment-rich example, read `games/emberfall/game.json` and
-`games/emberfall/maps/*.json` at the repository root.
 
 Next: [script-reference.md](script-reference.md) for the language that brings
-these maps to life, and [cookbook.md](cookbook.md) for ready-made patterns.
+these maps to life, and [combat.md](combat.md) for the tactical battle system.

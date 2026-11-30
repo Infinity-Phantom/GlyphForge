@@ -1,4 +1,14 @@
+// GlyphForge 1.1 - session core: world, scripts, save/load, menus, mouse.
 #include "session.hpp"
+
+#include "battle.hpp"
+#include "content.hpp"
+#include "profile.hpp"
+#include "script.hpp"
+
+#include "core/json.hpp"
+#include "core/lang.hpp"
+#include "core/utf8.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -8,34 +18,12 @@
 #include <cstring>
 #include <format>
 #include <fstream>
+#include <queue>
 #include <random>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <utility>
 #include <vector>
-
-#include "core/utf8.hpp"
-
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-#ifdef LoadMenu
-#undef LoadMenu
-#endif
-#else
-#include <fcntl.h>
-#include <poll.h>
-#include <signal.h>
-#include <sys/types.h>
-#include <sys/wait.h>
-#include <unistd.h>
-#endif
 
 namespace gf::game {
 namespace {
@@ -49,413 +37,6 @@ int wrap_index(int value, int count) {
         result += count;
     }
     return result;
-}
-
-int random_between(std::mt19937& rng, int low, int high) {
-    std::uniform_int_distribution<int> distribution(low, high);
-    return distribution(rng);
-}
-
-std::string playtime_text(std::int64_t milliseconds) {
-    const std::int64_t total_seconds = milliseconds / 1000;
-    const std::int64_t hours = total_seconds / 3600;
-    const std::int64_t minutes = (total_seconds % 3600) / 60;
-    const std::int64_t seconds = total_seconds % 60;
-    if (hours > 0) {
-        return std::format("{}h {:02}m", hours, minutes);
-    }
-    return std::format("{}m {:02}s", minutes, seconds);
-}
-
-constexpr const char* kPlatform =
-#ifdef _WIN32
-    "windows";
-#elif defined(__APPLE__)
-    "macos";
-#else
-    "linux";
-#endif
-
-struct CommandResult {
-    std::string output;
-    int exit_code = -1;
-    bool timed_out = false;
-};
-
-constexpr std::size_t kMaxExecOutput = 64 * 1024;
-constexpr int kExecTimeoutMs = 30000;
-
-std::string sanitize_output(std::string_view raw) {
-    return utf8_encode(utf8_decode(raw));
-}
-
-// Command output from cmd.exe/foreign programs is usually UTF-8 on modern
-// consoles but may be in the system OEM code page on non-English Windows. Use
-// strict UTF-8 when possible and fall back to the OEM code page, then to lenient
-// sanitising, so non-ASCII output is readable where possible and never crashes.
-[[maybe_unused]] std::string decode_native_output(std::string_view raw) {
-#ifdef _WIN32
-    if (!raw.empty()) {
-        const int utf8_probe = MultiByteToWideChar(
-            CP_UTF8, MB_ERR_INVALID_CHARS, raw.data(),
-            static_cast<int>(raw.size()), nullptr, 0);
-        if (utf8_probe > 0) {
-            return std::string(raw);
-        }
-        const UINT codepage = GetOEMCP();
-        const int wide_length = MultiByteToWideChar(
-            codepage, 0, raw.data(), static_cast<int>(raw.size()), nullptr, 0);
-        if (wide_length > 0) {
-            std::wstring wide(static_cast<std::size_t>(wide_length), L'\0');
-            MultiByteToWideChar(codepage, 0, raw.data(),
-                                static_cast<int>(raw.size()), wide.data(),
-                                wide_length);
-            const int utf8_length = WideCharToMultiByte(
-                CP_UTF8, 0, wide.data(), wide_length, nullptr, 0, nullptr,
-                nullptr);
-            if (utf8_length > 0) {
-                std::string decoded(static_cast<std::size_t>(utf8_length), '\0');
-                WideCharToMultiByte(CP_UTF8, 0, wide.data(), wide_length,
-                                    decoded.data(), utf8_length, nullptr,
-                                    nullptr);
-                return decoded;
-            }
-        }
-    }
-    return sanitize_output(raw);
-#else
-    return sanitize_output(raw);
-#endif
-}
-
-#ifdef _WIN32
-
-std::wstring widen(std::string_view text) {
-    if (text.empty()) {
-        return {};
-    }
-    const int needed = MultiByteToWideChar(CP_UTF8, 0, text.data(),
-                                           static_cast<int>(text.size()),
-                                           nullptr, 0);
-    if (needed <= 0) {
-        return {};
-    }
-    std::wstring result(static_cast<std::size_t>(needed), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, text.data(),
-                        static_cast<int>(text.size()), result.data(), needed);
-    return result;
-}
-
-CommandResult run_shell_command(const std::string& command) {
-    CommandResult result;
-    SECURITY_ATTRIBUTES attributes{};
-    attributes.nLength = sizeof(attributes);
-    attributes.bInheritHandle = TRUE;
-    HANDLE read_pipe = nullptr;
-    HANDLE write_pipe = nullptr;
-    if (!CreatePipe(&read_pipe, &write_pipe, &attributes, 0)) {
-        result.output = "failed to create output pipe";
-        return result;
-    }
-    SetHandleInformation(read_pipe, HANDLE_FLAG_INHERIT, 0);
-
-    STARTUPINFOW startup{};
-    startup.cb = sizeof(startup);
-    startup.dwFlags = STARTF_USESTDHANDLES;
-    startup.hStdOutput = write_pipe;
-    startup.hStdError = write_pipe;
-    startup.hStdInput = nullptr;
-
-    PROCESS_INFORMATION process{};
-    std::wstring command_line = L"cmd.exe /C " + widen(command);
-    std::vector<wchar_t> mutable_command(command_line.begin(),
-                                         command_line.end());
-    mutable_command.push_back(L'\0');
-    const BOOL created =
-        CreateProcessW(nullptr, mutable_command.data(), nullptr, nullptr, TRUE,
-                       CREATE_NO_WINDOW, nullptr, nullptr, &startup, &process);
-    CloseHandle(write_pipe);
-    if (!created) {
-        CloseHandle(read_pipe);
-        result.output = std::format("failed to start cmd.exe (error {})",
-                                    static_cast<unsigned long>(GetLastError()));
-        return result;
-    }
-
-    // Kill descendants too if the command hangs or leaves them behind. The job
-    // must own the process before it can spawn children (we assign immediately
-    // after creation; the race is harmless for normal commands).
-    HANDLE job = CreateJobObjectW(nullptr, nullptr);
-    if (job) {
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation,
-                                     &limits, sizeof(limits)) ||
-            !AssignProcessToJobObject(job, process.hProcess)) {
-            CloseHandle(job);
-            job = nullptr;
-        }
-    }
-
-    const auto started = std::chrono::steady_clock::now();
-    bool timeout = false;
-    for (;;) {
-        DWORD available = 0;
-        const BOOL peek_ok =
-            PeekNamedPipe(read_pipe, nullptr, 0, nullptr, &available, nullptr);
-        if (peek_ok && available > 0) {
-            char buffer[4096];
-            DWORD read = 0;
-            const DWORD to_read =
-                std::min<DWORD>(available, static_cast<DWORD>(sizeof(buffer)));
-            if (ReadFile(read_pipe, buffer, to_read, &read, nullptr) && read > 0) {
-                if (result.output.size() < kMaxExecOutput) {
-                    const std::size_t room = kMaxExecOutput - result.output.size();
-                    result.output.append(buffer, std::min<std::size_t>(room, read));
-                }
-                continue;
-            }
-        }
-        DWORD exit_code = STILL_ACTIVE;
-        GetExitCodeProcess(process.hProcess, &exit_code);
-        if (exit_code != STILL_ACTIVE) {
-            // Drain what is already buffered without blocking: a lingering
-            // grandchild could still hold the pipe open.
-            for (;;) {
-                DWORD buffered = 0;
-                if (!PeekNamedPipe(read_pipe, nullptr, 0, nullptr, &buffered,
-                                   nullptr) ||
-                    buffered == 0) {
-                    break;
-                }
-                char buffer[4096];
-                DWORD read = 0;
-                const DWORD to_read = std::min<DWORD>(
-                    buffered, static_cast<DWORD>(sizeof(buffer)));
-                if (!ReadFile(read_pipe, buffer, to_read, &read, nullptr) ||
-                    read == 0) {
-                    break;
-                }
-                if (result.output.size() < kMaxExecOutput) {
-                    const std::size_t room =
-                        kMaxExecOutput - result.output.size();
-                    result.output.append(
-                        buffer, std::min<std::size_t>(room, read));
-                }
-            }
-            result.exit_code = static_cast<int>(exit_code);
-            break;
-        }
-        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                 std::chrono::steady_clock::now() - started)
-                                 .count();
-        if (elapsed > kExecTimeoutMs) {
-            if (job) {
-                TerminateJobObject(job, 1);
-            } else {
-                TerminateProcess(process.hProcess, 1);
-            }
-            WaitForSingleObject(process.hProcess, 2000);
-            timeout = true;
-            result.exit_code = -1;
-            break;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
-    CloseHandle(read_pipe);
-    CloseHandle(process.hThread);
-    CloseHandle(process.hProcess);
-    if (job) {
-        CloseHandle(job);
-    }
-    result.timed_out = timeout;
-    if (timeout) {
-        if (!result.output.empty()) {
-            result.output += '\n';
-        }
-        result.output += "[command timed out after 30 seconds]";
-    }
-    result.output = decode_native_output(result.output);
-    return result;
-}
-
-#else
-
-#include <cerrno>
-
-CommandResult run_shell_command(const std::string& command) {
-    CommandResult result;
-    int pipe_fds[2];
-    if (pipe(pipe_fds) != 0) {
-        result.output = "failed to create output pipe";
-        return result;
-    }
-    const pid_t pid = fork();
-    if (pid < 0) {
-        close(pipe_fds[0]);
-        close(pipe_fds[1]);
-        result.output = "failed to fork";
-        return result;
-    }
-    if (pid == 0) {
-        setpgid(0, 0);
-        close(pipe_fds[0]);
-        dup2(pipe_fds[1], STDOUT_FILENO);
-        dup2(pipe_fds[1], STDERR_FILENO);
-        close(pipe_fds[1]);
-        execl("/bin/sh", "sh", "-c", command.c_str(),
-              static_cast<char*>(nullptr));
-        _exit(127);
-    }
-    setpgid(pid, pid);
-    close(pipe_fds[1]);
-    const auto started = std::chrono::steady_clock::now();
-    bool timeout = false;
-    bool pipe_closed = false;
-    auto close_pipe = [&]() {
-        if (!pipe_closed) {
-            close(pipe_fds[0]);
-            pipe_closed = true;
-        }
-    };
-    for (;;) {
-        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                 std::chrono::steady_clock::now() - started)
-                                 .count();
-        if (elapsed > kExecTimeoutMs) {
-            kill(-pid, SIGKILL);
-            timeout = true;
-            result.exit_code = -1;
-            break;
-        }
-        if (!pipe_closed) {
-            pollfd descriptor{};
-            descriptor.fd = pipe_fds[0];
-            descriptor.events = POLLIN;
-            const int ready = poll(&descriptor, 1, 50);
-            // POLLHUP can be reported without POLLIN when the child closes the
-            // pipe, so treat hangup/error as readable and detect EOF via read().
-            if (ready > 0 &&
-                (descriptor.revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL))) {
-                char buffer[4096];
-                const ssize_t bytes =
-                    ::read(pipe_fds[0], buffer, sizeof(buffer));
-                if (bytes > 0) {
-                    if (result.output.size() < kMaxExecOutput) {
-                        const std::size_t room =
-                            kMaxExecOutput - result.output.size();
-                        result.output.append(
-                            buffer, std::min<std::size_t>(
-                                        room,
-                                        static_cast<std::size_t>(bytes)));
-                    }
-                    continue;
-                }
-                if (bytes == 0) {
-                    close_pipe();
-                } else if (errno != EAGAIN && errno != EINTR) {
-                    close_pipe();
-                }
-            } else if (ready < 0 && errno == EINTR) {
-                continue;
-            }
-        }
-        int status = 0;
-        const pid_t reaped = waitpid(pid, &status, WNOHANG);
-        if (reaped == pid) {
-            // Drain already-buffered output without blocking on a pipe that a
-            // lingering grandchild might still hold open.
-            if (!pipe_closed) {
-                const int flags = fcntl(pipe_fds[0], F_GETFL, 0);
-                if (flags >= 0) {
-                    fcntl(pipe_fds[0], F_SETFL, flags | O_NONBLOCK);
-                }
-                char buffer[4096];
-                ssize_t bytes = 0;
-                while ((bytes = ::read(pipe_fds[0], buffer, sizeof(buffer))) >
-                       0) {
-                    if (result.output.size() < kMaxExecOutput) {
-                        const std::size_t room =
-                            kMaxExecOutput - result.output.size();
-                        result.output.append(
-                            buffer, std::min<std::size_t>(
-                                        room,
-                                        static_cast<std::size_t>(bytes)));
-                    }
-                }
-                close_pipe();
-            }
-            result.exit_code =
-                WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-            break;
-        }
-        if (reaped < 0 && errno != EINTR) {
-            close_pipe();
-            result.exit_code = -1;
-            break;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
-    close_pipe();
-    if (timeout) {
-        int status = 0;
-        waitpid(pid, &status, 0);
-        if (!result.output.empty()) {
-            result.output += '\n';
-        }
-        result.output += "[command timed out after 30 seconds]";
-    }
-    result.timed_out = timeout;
-    result.output = sanitize_output(result.output);
-    return result;
-}
-
-#endif
-
-std::expected<std::string, std::string> read_text_file_limited(
-    const std::filesystem::path& path, std::size_t maximum) {
-    std::error_code error;
-    if (!std::filesystem::is_regular_file(path, error)) {
-        return std::unexpected(std::format("{} is not a regular file",
-                                           path.string()));
-    }
-    const auto size = std::filesystem::file_size(path, error);
-    if (error) {
-        return std::unexpected(
-            std::format("cannot stat {}: {}", path.string(), error.message()));
-    }
-    if (size > maximum) {
-        return std::unexpected(
-            std::format("file is larger than {} bytes", maximum));
-    }
-    std::ifstream input(path, std::ios::binary);
-    if (!input) {
-        return std::unexpected(
-            std::format("cannot open {}", path.string()));
-    }
-    std::string content(static_cast<std::size_t>(size), '\0');
-    input.read(content.data(), static_cast<std::streamsize>(content.size()));
-    if (!input && !content.empty()) {
-        return std::unexpected(
-            std::format("failed to read {}", path.string()));
-    }
-    return content;
-}
-
-std::expected<void, std::string> write_text_file(
-    const std::filesystem::path& path, std::string_view content) {
-    std::ofstream output(path, std::ios::binary | std::ios::trunc);
-    if (!output) {
-        return std::unexpected(
-            std::format("cannot open {} for writing", path.string()));
-    }
-    output.write(content.data(), static_cast<std::streamsize>(content.size()));
-    output.flush();
-    if (!output) {
-        return std::unexpected(
-            std::format("failed to write {}", path.string()));
-    }
-    return {};
 }
 
 script::Value json_to_value(const json::Value& value) {
@@ -486,7 +67,7 @@ json::Value value_to_json(const script::Value& value) {
 } // namespace
 
 // ---------------------------------------------------------------------------
-// Construction / state transitions
+// Construction / lifecycle
 // ---------------------------------------------------------------------------
 
 Session::Session(SessionConfig config)
@@ -494,13 +75,15 @@ Session::Session(SessionConfig config)
       package_(config_.package),
       store_(config_.saves_root, config_.package ? config_.package->game_id()
                                                 : std::string()),
+      profile_store_(config_.saves_root,
+                     config_.package ? config_.package->game_id()
+                                     : std::string()),
       theme_(config_.theme),
-      rng_(config_.seed != 0
-               ? config_.seed
-               : std::random_device{}()) {
+      rng_(config_.seed != 0 ? config_.seed : std::random_device{}()) {
     if (config_.programs) {
         programs_ = *config_.programs;
     }
+    profile_ = profile_store_.load();
     refresh_slots();
     title_index_ = 0;
     reset_world();
@@ -510,7 +93,13 @@ Session::Session(SessionConfig config)
     }
 }
 
-Session::~Session() = default;
+Session::~Session() {
+    try {
+        save_profile();
+    } catch (...) {
+        // Destructors must not throw.
+    }
+}
 
 void Session::reset_world() {
     const auto& definition = package_->manifest().player;
@@ -524,12 +113,27 @@ void Session::reset_world() {
     player_.mp = definition.mp;
     player_.atk = definition.atk;
     player_.def = definition.def;
+    player_.speed = definition.speed;
     player_.gold = definition.gold;
     player_.xp = definition.xp;
 
+    progression_ = ProgressionState{};
+    party_actor_ids_.clear();
+    for (const auto& actor : package_->manifest().party) {
+        if (package_->find_actor(actor) &&
+            std::find(party_actor_ids_.begin(), party_actor_ids_.end(),
+                      actor) == party_actor_ids_.end()) {
+            party_actor_ids_.push_back(actor);
+        }
+    }
     inventory_.clear();
     for (const auto& [item, count] : definition.items) {
         inventory_[item] = std::max(0, count);
+    }
+    for (const auto& [slot, item_id] : definition.starting_equipment) {
+        if (inventory_[item_id] <= 0) {
+            inventory_[item_id] = 1;
+        }
     }
     flags_.clear();
     vars_.clear();
@@ -538,40 +142,54 @@ void Session::reset_world() {
     script_active_ = false;
     dialogue_ = DialogueData{};
     choice_ = ChoiceData{};
-    battle_ = BattleData{};
+    battle_.reset();
     output_ = OutputData{};
     ending_ = EndingData{};
     wait_remaining_ms_ = 0;
     last_battle_result_.clear();
+    last_battle_rounds_ = 0;
+    last_battle_damage_dealt_ = 0;
+    last_battle_damage_taken_ = 0;
     exec_exit_ = -1;
     fs_ok_ = false;
     playtime_ms_ = 0;
+    step_counter_ = 0;
     toasts_.clear();
     music_before_battle_.clear();
     current_music_.clear();
     pending_music_.reset();
+    hover_tile_.reset();
+    walk_path_.clear();
+    walk_timer_ms_ = 0;
+    mouse_active_ = false;
+    inventory_index_ = 0;
+    skills_index_ = 0;
+    skills_scroll_ = 0;
+    achievements_scroll_ = 0;
+    detail_origin_ = MenuOrigin::Pause;
     map_ = &package_->start_map();
     px_ = package_->manifest().start_x;
     py_ = package_->manifest().start_y;
     facing_ = package_->manifest().start_facing;
+    recalc_player_stats(true);
     state_ = SessionState::Title;
 }
 
 void Session::new_game() {
-    reset_world();
-    state_ = SessionState::Explore;
-    if (!map_->music.empty()) {
-        queue_music(map_->music);
-    } else {
-        queue_stop_music();
+    const auto& classes = package_->manifest().classes;
+    if (classes.size() > 1) {
+        class_index_ = 0;
+        state_ = SessionState::ClassSelect;
+        return;
     }
-    fire_on_enter();
+    start_new_game_with_class(classes.empty() ? std::string_view{}
+                                              : classes.front().id);
 }
 
 bool Session::continue_latest() {
     const int slot = store_.latest_slot();
     if (slot == 0) {
-        push_toast("No saved game found.");
+        push_toast(gf::tr("toast.no_saved_game"));
         return false;
     }
     return load_game(slot);
@@ -583,6 +201,7 @@ void Session::tick(int elapsed_ms) {
     }
     if (state_ != SessionState::Title) {
         playtime_ms_ += elapsed_ms;
+        profile_.total_playtime_ms += elapsed_ms;
     }
     for (auto& toast : toasts_) {
         toast.remaining_ms -= elapsed_ms;
@@ -605,6 +224,13 @@ void Session::tick(int elapsed_ms) {
             run_script();
         }
     }
+    tick_auto_walk(elapsed_ms);
+    if (state_ == SessionState::Battle && battle_) {
+        battle_->tick(elapsed_ms);
+        if (battle_->finished()) {
+            finish_battle();
+        }
+    }
 }
 
 bool Session::consume_theme_change() {
@@ -623,29 +249,45 @@ bool Session::has_saves() const {
     return store_.any_save();
 }
 
-int Session::inventory_count(std::string_view item_id) const {
-    const auto found = inventory_.find(item_id);
-    return found == inventory_.end() ? 0 : found->second;
-}
-
 void Session::refresh_slots() {
     slot_cache_ = store_.slots();
     save_index_ = wrap_index(save_index_, static_cast<int>(slot_cache_.size()));
     load_index_ = wrap_index(load_index_, static_cast<int>(slot_cache_.size()));
 }
 
+void Session::sync_profile() {
+    save_profile();
+}
+
+void Session::save_profile() {
+    (void)profile_store_.save(profile_);
+}
+
+void Session::add_step() {
+    ++step_counter_;
+    ++profile_.steps;
+}
+
 std::string Session::state_name() const {
     switch (state_) {
     case SessionState::Title:
         return "title";
+    case SessionState::ClassSelect:
+        return "class_select";
     case SessionState::Explore:
         return "explore";
     case SessionState::Pause:
         return "pause";
-    case SessionState::Items:
-        return "items";
+    case SessionState::Inventory:
+        return "inventory";
     case SessionState::Status:
         return "status";
+    case SessionState::Stats:
+        return "stats";
+    case SessionState::Skills:
+        return "skills";
+    case SessionState::Achievements:
+        return "achievements";
     case SessionState::SaveMenu:
         return "save_menu";
     case SessionState::LoadMenu:
@@ -681,17 +323,29 @@ void Session::action(Action action) {
     case SessionState::Title:
         action_title(action);
         break;
+    case SessionState::ClassSelect:
+        action_class_select(action);
+        break;
     case SessionState::Explore:
         action_explore(action);
         break;
     case SessionState::Pause:
         action_pause(action);
         break;
-    case SessionState::Items:
-        action_items(action);
+    case SessionState::Inventory:
+        action_inventory(action);
         break;
     case SessionState::Status:
         action_status(action);
+        break;
+    case SessionState::Stats:
+        action_stats(action);
+        break;
+    case SessionState::Skills:
+        action_skills(action);
+        break;
+    case SessionState::Achievements:
+        action_achievements(action);
         break;
     case SessionState::SaveMenu:
         action_save_menu(action);
@@ -729,13 +383,13 @@ void Session::toggle_theme() {
 
 std::vector<Session::TitleEntry> Session::title_menu() const {
     std::vector<TitleEntry> entries;
-    entries.push_back({TitleItem::NewGame, "New Game", true});
+    entries.push_back({TitleItem::NewGame, gf::tr("title.menu.new_game"), true});
     entries.push_back(
-        {TitleItem::Continue, "Continue", has_saves()});
-    entries.push_back({TitleItem::Load, "Load Game", true});
-    entries.push_back({TitleItem::Info, "Scenario Info", true});
-    entries.push_back({TitleItem::Change, "Change Scenario", true});
-    entries.push_back({TitleItem::Quit, "Quit", true});
+        {TitleItem::Continue, gf::tr("title.menu.continue"), has_saves()});
+    entries.push_back({TitleItem::Load, gf::tr("title.menu.load"), true});
+    entries.push_back({TitleItem::Info, gf::tr("title.menu.info"), true});
+    entries.push_back({TitleItem::Change, gf::tr("title.menu.change"), true});
+    entries.push_back({TitleItem::Quit, gf::tr("title.menu.quit"), true});
     return entries;
 }
 
@@ -753,7 +407,7 @@ void Session::action_title(Action action) {
     case Action::Confirm: {
         const auto& entry = entries[static_cast<std::size_t>(title_index_)];
         if (!entry.enabled) {
-            push_toast("No saved game yet.");
+            push_toast(gf::tr("toast.no_saved_game_yet"));
             break;
         }
         switch (entry.item) {
@@ -786,18 +440,23 @@ void Session::action_title(Action action) {
 void Session::action_explore(Action action) {
     switch (action) {
     case Action::Up:
+        walk_path_.clear();
         try_move(Facing::Up);
         break;
     case Action::Down:
+        walk_path_.clear();
         try_move(Facing::Down);
         break;
     case Action::Left:
+        walk_path_.clear();
         try_move(Facing::Left);
         break;
     case Action::Right:
+        walk_path_.clear();
         try_move(Facing::Right);
         break;
     case Action::Confirm:
+        walk_path_.clear();
         interact();
         break;
     case Action::Menu:
@@ -807,6 +466,27 @@ void Session::action_explore(Action action) {
             pause_index_ = 0;
         }
         break;
+    case Action::Inventory:
+        if (!script_active_) {
+            detail_origin_ = MenuOrigin::Explore;
+            state_ = SessionState::Inventory;
+            inventory_index_ = 0;
+        }
+        break;
+    case Action::Skills:
+        if (!script_active_) {
+            detail_origin_ = MenuOrigin::Explore;
+            state_ = SessionState::Skills;
+            skills_index_ = 0;
+        }
+        break;
+    case Action::Achievements:
+        if (!script_active_) {
+            detail_origin_ = MenuOrigin::Explore;
+            state_ = SessionState::Achievements;
+            achievements_scroll_ = 0;
+        }
+        break;
     default:
         break;
     }
@@ -814,14 +494,21 @@ void Session::action_explore(Action action) {
 
 std::vector<Session::PauseEntry> Session::pause_menu() const {
     std::vector<PauseEntry> entries;
-    entries.push_back({PauseItem::Resume, "Resume", true});
-    entries.push_back({PauseItem::Items, "Items", true});
-    entries.push_back({PauseItem::Status, "Status", true});
-    entries.push_back({PauseItem::Save, "Save", true});
-    entries.push_back({PauseItem::Load, "Load", true});
-    entries.push_back({PauseItem::Theme, "Toggle Theme", true});
-    entries.push_back({PauseItem::Info, "Scenario Info", true});
-    entries.push_back({PauseItem::Title, "Quit to Title", true});
+    entries.push_back({PauseItem::Resume, gf::tr("pause.menu.resume"), true});
+    entries.push_back(
+        {PauseItem::Inventory, gf::tr("pause.menu.inventory"), true});
+    entries.push_back({PauseItem::Skills, gf::tr("pause.menu.skills"), true});
+    entries.push_back(
+        {PauseItem::Achievements, gf::tr("pause.menu.achievements"), true});
+    entries.push_back({PauseItem::Stats, gf::tr("pause.menu.stats"), true});
+    entries.push_back({PauseItem::Status, gf::tr("pause.menu.status"), true});
+    entries.push_back({PauseItem::Save, gf::tr("pause.menu.save"), true});
+    entries.push_back({PauseItem::Load, gf::tr("pause.menu.load"), true});
+    entries.push_back({PauseItem::Theme, gf::tr("pause.menu.theme"), true});
+    entries.push_back(
+        {PauseItem::Language, gf::tr("pause.menu.language"), true});
+    entries.push_back({PauseItem::Info, gf::tr("pause.menu.info"), true});
+    entries.push_back({PauseItem::Title, gf::tr("pause.menu.title"), true});
     return entries;
 }
 
@@ -836,16 +523,47 @@ void Session::action_pause(Action action) {
     case Action::Down:
         pause_index_ = wrap_index(pause_index_ + 1, count);
         break;
+    case Action::Inventory:
+        detail_origin_ = MenuOrigin::Pause;
+        state_ = SessionState::Inventory;
+        inventory_index_ = 0;
+        break;
+    case Action::Skills:
+        detail_origin_ = MenuOrigin::Pause;
+        state_ = SessionState::Skills;
+        skills_index_ = 0;
+        break;
+    case Action::Achievements:
+        detail_origin_ = MenuOrigin::Pause;
+        state_ = SessionState::Achievements;
+        achievements_scroll_ = 0;
+        break;
     case Action::Confirm:
         switch (entries[static_cast<std::size_t>(pause_index_)].item) {
         case PauseItem::Resume:
             state_ = SessionState::Explore;
             break;
-        case PauseItem::Items:
-            items_index_ = 0;
-            state_ = SessionState::Items;
+        case PauseItem::Inventory:
+            detail_origin_ = MenuOrigin::Pause;
+            state_ = SessionState::Inventory;
+            inventory_index_ = 0;
+            break;
+        case PauseItem::Skills:
+            detail_origin_ = MenuOrigin::Pause;
+            state_ = SessionState::Skills;
+            skills_index_ = 0;
+            break;
+        case PauseItem::Achievements:
+            detail_origin_ = MenuOrigin::Pause;
+            state_ = SessionState::Achievements;
+            achievements_scroll_ = 0;
+            break;
+        case PauseItem::Stats:
+            detail_origin_ = MenuOrigin::Pause;
+            state_ = SessionState::Stats;
             break;
         case PauseItem::Status:
+            detail_origin_ = MenuOrigin::Pause;
             state_ = SessionState::Status;
             break;
         case PauseItem::Save:
@@ -857,10 +575,31 @@ void Session::action_pause(Action action) {
         case PauseItem::Theme:
             toggle_theme();
             break;
+        case PauseItem::Language: {
+            const auto& languages = gf::Lang::instance().languages();
+            if (languages.size() > 1) {
+                std::string current(gf::Lang::instance().code());
+                std::size_t index = 0;
+                for (std::size_t i = 0; i < languages.size(); ++i) {
+                    if (languages[i].code == current) {
+                        index = i;
+                        break;
+                    }
+                }
+                index = (index + 1) % languages.size();
+                gf::Lang::instance().set_language(languages[index].code);
+                push_toast(gf::trf("toast.language_set",
+                                   languages[index].native));
+            } else {
+                push_toast(gf::tr("toast.no_languages"));
+            }
+            break;
+        }
         case PauseItem::Info:
             open_info(MenuOrigin::Pause);
             break;
         case PauseItem::Title:
+            save_profile();
             state_ = SessionState::Title;
             title_index_ = 0;
             if (package_->find_music("title") &&
@@ -878,37 +617,6 @@ void Session::action_pause(Action action) {
         break;
     default:
         break;
-    }
-}
-
-void Session::action_items(Action action) {
-    const auto items = inventory_list();
-    const int count = static_cast<int>(items.size());
-    items_index_ = wrap_index(items_index_, std::max(count, 1));
-    switch (action) {
-    case Action::Up:
-        items_index_ = wrap_index(items_index_ - 1, std::max(count, 1));
-        break;
-    case Action::Down:
-        items_index_ = wrap_index(items_index_ + 1, std::max(count, 1));
-        break;
-    case Action::Confirm:
-        if (count > 0) {
-            use_item(static_cast<std::size_t>(items_index_));
-        }
-        break;
-    case Action::Menu:
-    case Action::Cancel:
-        state_ = SessionState::Pause;
-        break;
-    default:
-        break;
-    }
-}
-
-void Session::action_status(Action action) {
-    if (action == Action::Menu || action == Action::Cancel) {
-        state_ = SessionState::Pause;
     }
 }
 
@@ -979,11 +687,8 @@ void Session::action_info(Action action) {
         break;
     case Action::Menu:
     case Action::Cancel:
-        if (info_origin_ == MenuOrigin::Pause) {
-            state_ = SessionState::Pause;
-        } else {
-            state_ = SessionState::Title;
-        }
+        state_ = info_origin_ == MenuOrigin::Pause ? SessionState::Pause
+                                                   : SessionState::Title;
         break;
     default:
         break;
@@ -1017,33 +722,31 @@ void Session::close_submenu() {
     } else if (state_ == SessionState::LoadMenu) {
         origin = load_origin_;
     }
-    if (origin == MenuOrigin::Pause) {
-        state_ = SessionState::Pause;
-    } else {
-        state_ = SessionState::Title;
-    }
+    state_ = origin == MenuOrigin::Pause ? SessionState::Pause
+                                         : SessionState::Title;
 }
 
 // ---------------------------------------------------------------------------
-// World / exploration
+// Exploration
 // ---------------------------------------------------------------------------
 
 void Session::enter_map(const std::string& map_id, int x, int y, Facing facing,
                         bool run_on_enter) {
     const MapDef* target = package_->find_map(map_id);
     if (!target) {
-        runtime_error(std::format("unknown map \"{}\"", map_id));
+        runtime_error(gf::trf("error.unknown_map", map_id));
         return;
     }
     if (!target->in_bounds(x, y)) {
-        runtime_error(std::format("position ({}, {}) is outside map \"{}\"", x,
-                                  y, map_id));
+        runtime_error(gf::trf("error.position_outside_map", x, y, map_id));
         return;
     }
     map_ = target;
     px_ = x;
     py_ = y;
     facing_ = facing;
+    hover_tile_.reset();
+    walk_path_.clear();
     state_ = SessionState::Explore;
     if (!map_->music.empty()) {
         queue_music(map_->music);
@@ -1058,6 +761,7 @@ void Session::enter_map(const std::string& map_id, int x, int y, Facing facing,
 
 void Session::try_move(Facing direction) {
     facing_ = direction;
+    add_step();
     const int target_x = px_ + facing_dx(direction);
     const int target_y = py_ + facing_dy(direction);
     if (!map_->in_bounds(target_x, target_y)) {
@@ -1072,7 +776,6 @@ void Session::try_move(Facing direction) {
     }
     px_ = target_x;
     py_ = target_y;
-    ++step_counter_;
     after_move();
 }
 
@@ -1136,7 +839,7 @@ void Session::interact() {
         if (!npc->script.empty()) {
             start_script(npc->script);
         } else {
-            push_toast(std::format("{} has nothing to say.", npc->name));
+            push_toast(gf::trf("toast.npc_nothing", npc->name));
         }
         return;
     }
@@ -1154,13 +857,200 @@ void Session::interact() {
 }
 
 // ---------------------------------------------------------------------------
+// Mouse / auto-walk
+// ---------------------------------------------------------------------------
+
+std::optional<std::pair<int, int>> Session::tile_from_screen(int x,
+                                                             int y) const {
+    if (!map_ || state_ != SessionState::Explore || script_active_ ||
+        view_width_ <= 0 || view_height_ <= 0) {
+        return std::nullopt;
+    }
+    if (x < view_left_ || x >= view_left_ + view_width_ || y < view_top_ ||
+        y >= view_top_ + view_height_) {
+        return std::nullopt;
+    }
+    const int map_x = x - view_left_ + view_origin_x_;
+    const int map_y = y - view_top_ + view_origin_y_;
+    if (!map_->in_bounds(map_x, map_y)) {
+        return std::nullopt;
+    }
+    return std::make_pair(map_x, map_y);
+}
+
+std::vector<std::pair<int, int>> Session::find_path(
+    std::pair<int, int> start, std::pair<int, int> goal) const {
+    std::vector<std::pair<int, int>> path;
+    if (!map_ || !map_->in_bounds(start.first, start.second) ||
+        !map_->in_bounds(goal.first, goal.second)) {
+        return path;
+    }
+    if (start == goal) {
+        return path;
+    }
+    const int width = map_->width;
+    const int height = map_->height;
+    const int total = width * height;
+    std::vector<int> previous(static_cast<std::size_t>(total), -2);
+    auto index = [width](int x, int y) { return y * width + x; };
+    std::queue<std::pair<int, int>> queue;
+    queue.push(start);
+    previous[static_cast<std::size_t>(index(start.first, start.second))] = -1;
+    const int dx[4] = {0, 0, -1, 1};
+    const int dy[4] = {-1, 1, 0, 0};
+    while (!queue.empty()) {
+        const auto current = queue.front();
+        queue.pop();
+        if (current == goal) {
+            break;
+        }
+        for (int direction = 0; direction < 4; ++direction) {
+            const int nx = current.first + dx[direction];
+            const int ny = current.second + dy[direction];
+            if (!map_->in_bounds(nx, ny) || !map_->walkable(nx, ny)) {
+                continue;
+            }
+            if (const NpcDef* npc = map_->npc_at(nx, ny); npc && npc->solid) {
+                continue;
+            }
+            const int position = index(nx, ny);
+            if (previous[static_cast<std::size_t>(position)] != -2) {
+                continue;
+            }
+            previous[static_cast<std::size_t>(position)] =
+                index(current.first, current.second);
+            queue.push({nx, ny});
+        }
+    }
+    const int goal_index = index(goal.first, goal.second);
+    if (previous[static_cast<std::size_t>(goal_index)] == -2) {
+        return path;
+    }
+    int cursor = goal_index;
+    while (cursor >= 0) {
+        path.push_back({cursor % width, cursor / width});
+        cursor = previous[static_cast<std::size_t>(cursor)];
+    }
+    std::reverse(path.begin(), path.end());
+    if (!path.empty()) {
+        path.erase(path.begin());
+    }
+    return path;
+}
+
+void Session::start_auto_walk(std::pair<int, int> goal) {
+    if (!map_) {
+        return;
+    }
+    if (const NpcDef* npc = map_->npc_at(goal.first, goal.second);
+        npc && npc->solid) {
+        // Walk next to a blocking NPC instead of onto it.
+        std::pair<int, int> best = goal;
+        int best_distance = 9999;
+        for (int direction = 0; direction < 4; ++direction) {
+            const int dx[4] = {0, 0, -1, 1};
+            const int dy[4] = {-1, 1, 0, 0};
+            const int nx = goal.first + dx[direction];
+            const int ny = goal.second + dy[direction];
+            if (!map_->in_bounds(nx, ny) || !map_->walkable(nx, ny)) {
+                continue;
+            }
+            if (map_->npc_at(nx, ny)) {
+                continue;
+            }
+            const int distance = std::abs(nx - px_) + std::abs(ny - py_);
+            if (distance < best_distance) {
+                best_distance = distance;
+                best = {nx, ny};
+            }
+        }
+        goal = best;
+    }
+    if (!map_->walkable(goal.first, goal.second)) {
+        return;
+    }
+    walk_path_.clear();
+    for (const auto& step : find_path({px_, py_}, goal)) {
+        walk_path_.push_back(step);
+    }
+    walk_timer_ms_ = 0;
+    if (walk_path_.empty() && goal != std::make_pair(px_, py_)) {
+        push_toast(gf::tr("toast.no_path"));
+    }
+}
+
+void Session::tick_auto_walk(int elapsed_ms) {
+    if (walk_path_.empty()) {
+        return;
+    }
+    if (state_ != SessionState::Explore || script_active_ || !map_) {
+        walk_path_.clear();
+        return;
+    }
+    walk_timer_ms_ -= elapsed_ms;
+    if (walk_timer_ms_ > 0) {
+        return;
+    }
+    walk_timer_ms_ = 110;
+    const auto next = walk_path_.front();
+    const int dx = next.first - px_;
+    const int dy = next.second - py_;
+    Facing direction = facing_;
+    if (dx == 1 && dy == 0) {
+        direction = Facing::Right;
+    } else if (dx == -1 && dy == 0) {
+        direction = Facing::Left;
+    } else if (dx == 0 && dy == 1) {
+        direction = Facing::Down;
+    } else if (dx == 0 && dy == -1) {
+        direction = Facing::Up;
+    } else {
+        walk_path_.clear();
+        return;
+    }
+    walk_path_.pop_front();
+    hover_tile_ = next;
+    try_move(direction);
+    if (state_ != SessionState::Explore || script_active_ ||
+        px_ != next.first || py_ != next.second) {
+        walk_path_.clear();
+    }
+}
+
+void Session::mouse_move(int x, int y) {
+    mouse_active_ = true;
+    if (state_ == SessionState::Battle && battle_) {
+        battle_->handle_mouse(x, y, false);
+        return;
+    }
+    hover_tile_ = tile_from_screen(x, y);
+}
+
+void Session::mouse_click(int x, int y) {
+    mouse_active_ = true;
+    if (state_ == SessionState::Battle && battle_) {
+        battle_->handle_mouse(x, y, true);
+        return;
+    }
+    if (const auto tile = tile_from_screen(x, y)) {
+        start_auto_walk(*tile);
+    }
+}
+
+void Session::mouse_leave() {
+    mouse_active_ = false;
+    hover_tile_.reset();
+}
+
+// ---------------------------------------------------------------------------
 // Script runtime
 // ---------------------------------------------------------------------------
 
 void Session::start_script(const std::string& path) {
     const auto found = programs_.find(path);
     if (found == programs_.end()) {
-        runtime_error(std::format("script \"{}\" is not compiled", path));
+        runtime_error(
+            gf::trf("error.script_not_compiled", path));
         return;
     }
     frames_.clear();
@@ -1182,7 +1072,7 @@ void Session::end_script() {
 }
 
 bool Session::runtime_error(std::string_view message) {
-    push_toast(std::format("Script error: {}", message));
+    push_toast(gf::trf("toast.script_error", message));
     frames_.clear();
     script_active_ = false;
     if (state_ == SessionState::Wait) {
@@ -1225,7 +1115,7 @@ void Session::run_script() {
             break;
         }
         if (++guard > 200000) {
-            runtime_error("script executed too many instructions");
+            runtime_error(gf::tr("error.too_many_instructions"));
             break;
         }
     }
@@ -1253,10 +1143,11 @@ bool Session::execute(const script::Instruction& instruction) {
         return true;
     }
     case script::Op::Jump: {
-        const auto label = frames_.back().program->labels.find(instruction.target);
+        const auto label =
+            frames_.back().program->labels.find(instruction.target);
         if (label == frames_.back().program->labels.end()) {
             return runtime_error(
-                std::format("missing label \"{}\"", instruction.target));
+                gf::trf("error.missing_label", instruction.target));
         }
         frames_.back().pc = static_cast<std::size_t>(label->second);
         return true;
@@ -1265,8 +1156,7 @@ bool Session::execute(const script::Instruction& instruction) {
         const auto found = programs_.find(instruction.target);
         if (found == programs_.end()) {
             return runtime_error(
-                std::format("script \"{}\" is not compiled",
-                            instruction.target));
+                gf::trf("error.script_not_compiled", instruction.target));
         }
         frames_.push_back(ScriptFrame{found->second, 0});
         return true;
@@ -1297,12 +1187,14 @@ bool Session::execute(const script::Instruction& instruction) {
         return true;
     }
     case script::Op::Heal: {
-        const int amount = static_cast<int>(eval(instruction.expression).as_number());
+        const int amount =
+            static_cast<int>(eval(instruction.expression).as_number());
         player_.hp = std::clamp(player_.hp + amount, 0, player_.max_hp);
         return true;
     }
     case script::Op::Restore: {
-        const int amount = static_cast<int>(eval(instruction.expression).as_number());
+        const int amount =
+            static_cast<int>(eval(instruction.expression).as_number());
         player_.mp = std::clamp(player_.mp + amount, 0, player_.max_mp);
         return true;
     }
@@ -1310,7 +1202,8 @@ bool Session::execute(const script::Instruction& instruction) {
         if (config_.instant_text) {
             return true;
         }
-        const int wait = static_cast<int>(eval(instruction.expression).as_number());
+        const int wait =
+            static_cast<int>(eval(instruction.expression).as_number());
         if (wait <= 0) {
             return true;
         }
@@ -1330,23 +1223,21 @@ bool Session::execute(const script::Instruction& instruction) {
             queue_music(instruction.target);
         }
         return true;
-    case script::Op::Battle: {
-        const EnemyDef* enemy = package_->find_enemy(instruction.target);
-        if (!enemy) {
-            return runtime_error(
-                std::format("unknown enemy \"{}\"", instruction.target));
+    case script::Op::Battle:
+        start_battle(instruction.target);
+        if (state_ == SessionState::Battle) {
+            script_yielded_ = true;
         }
-        start_battle(*enemy);
         return true;
-    }
     case script::Op::EndGame: {
         ending_.message = instruction.text.segments.empty()
-                              ? "The End."
+                              ? gf::tr("ending.default")
                               : render_text(instruction.text);
         frames_.clear();
         script_active_ = false;
         state_ = SessionState::Ending;
         script_yielded_ = true;
+        save_profile();
         return true;
     }
     case script::Op::Notify:
@@ -1363,6 +1254,100 @@ bool Session::execute(const script::Instruction& instruction) {
         perform_write_file(render_text(instruction.path),
                            render_text(instruction.content));
         return true;
+    case script::Op::Achievement: {
+        std::string error;
+        const bool was_unlocked = achievement_unlocked(profile_,
+                                                       instruction.target);
+        if (unlock_achievement(package_->manifest(), profile_,
+                               instruction.target, &error)) {
+            save_profile();
+            if (!was_unlocked) {
+                if (const AchievementDef* achievement =
+                        package_->find_achievement(instruction.target)) {
+                    push_toast(gf::trf("toast.achievement_unlocked",
+                                       achievement->name));
+                }
+            }
+        } else if (!error.empty()) {
+            push_toast(error);
+        }
+        return true;
+    }
+    case script::Op::SetClass: {
+        if (!package_->find_class(instruction.target)) {
+            return runtime_error(
+                gf::trf("error.unknown_class", instruction.target));
+        }
+        progression_.class_id = instruction.target;
+        if (const ClassDef* cls = package_->find_class(instruction.target)) {
+            for (const auto& skill : cls->skills) {
+                progression_.learned_skills.insert(skill);
+            }
+        }
+        recalc_player_stats(true);
+        push_toast(gf::trf(
+            "toast.class_changed",
+            class_display_name(package_->manifest(), instruction.target)));
+        return true;
+    }
+    case script::Op::LearnSkill: {
+        std::string error;
+        if (learn_skill(package_->manifest(), progression_,
+                        instruction.target, player_.level, &error)) {
+            recalc_player_stats(false);
+            if (const SkillDef* skill =
+                    package_->find_skill(instruction.target)) {
+                push_toast(gf::trf("toast.learned", skill->name));
+            }
+        } else if (!error.empty()) {
+            push_toast(error);
+        }
+        return true;
+    }
+    case script::Op::GainSkillPoints: {
+        const int amount =
+            static_cast<int>(eval(instruction.expression).as_number());
+        if (amount > 0) {
+            progression_.skill_points += amount;
+            push_toast(gf::trf("toast.skill_points_gained", amount));
+        }
+        return true;
+    }
+    case script::Op::Equip: {
+        std::string error;
+        if (!equip_item(instruction.target, &error) && !error.empty()) {
+            push_toast(error);
+        }
+        return true;
+    }
+    case script::Op::Unequip: {
+        const auto slot = parse_equip_slot(instruction.target);
+        std::string error;
+        if (slot) {
+            if (!unequip_slot(*slot, &error) && !error.empty()) {
+                push_toast(error);
+            }
+        }
+        return true;
+    }
+    case script::Op::Join: {
+        if (std::find(party_actor_ids_.begin(), party_actor_ids_.end(),
+                      instruction.target) == party_actor_ids_.end()) {
+            party_actor_ids_.push_back(instruction.target);
+            if (const ActorDef* actor =
+                    package_->find_actor(instruction.target)) {
+                push_toast(gf::trf("toast.joined_party", actor->name));
+            }
+        }
+        return true;
+    }
+    case script::Op::Leave: {
+        std::erase(party_actor_ids_, instruction.target);
+        if (const ActorDef* actor = package_->find_actor(instruction.target)) {
+            push_toast(gf::trf("toast.left_party", actor->name));
+        }
+        return true;
+    }
     case script::Op::IfFalse:
         if (!script::truthy(eval(instruction.expression))) {
             frames_.back().pc =
@@ -1407,14 +1392,16 @@ void Session::choose_option(int index) {
         return;
     }
     index = wrap_index(index, static_cast<int>(choice_.options.size()));
-    const std::string target = choice_.options[static_cast<std::size_t>(index)].target;
+    const std::string target =
+        choice_.options[static_cast<std::size_t>(index)].target;
     if (frames_.empty()) {
         end_script();
         return;
     }
     const auto label = frames_.back().program->labels.find(target);
     if (label == frames_.back().program->labels.end()) {
-        runtime_error(std::format("choice target \"{}\" is missing", target));
+        runtime_error(
+            gf::trf("error.choice_target_missing", target));
         return;
     }
     frames_.back().pc = static_cast<std::size_t>(label->second);
@@ -1437,300 +1424,6 @@ void Session::action_choice(Action action) {
     default:
         break;
     }
-}
-
-// ---------------------------------------------------------------------------
-// Battles
-// ---------------------------------------------------------------------------
-
-void Session::start_battle(const EnemyDef& enemy) {
-    battle_ = BattleData{};
-    battle_.enemy = &enemy;
-    battle_.enemy_hp = enemy.hp;
-    battle_.log.push_back(std::format("{} blocks your path!", enemy.name));
-    battle_.phase = BattleData::Phase::PlayerTurn;
-    music_before_battle_ = current_music_;
-    if (package_->find_music("battle") && package_->music_data("battle")) {
-        queue_music("battle");
-    }
-    state_ = SessionState::Battle;
-    script_yielded_ = true;
-}
-
-void Session::battle_victory() {
-    battle_.phase = BattleData::Phase::Victory;
-    const EnemyDef& enemy = *battle_.enemy;
-    battle_.log.push_back(std::format("{} is defeated!", enemy.name));
-    player_.xp += enemy.xp;
-    player_.gold += enemy.gold;
-    if (enemy.xp > 0) {
-        battle_.log.push_back(std::format("Gained {} XP.", enemy.xp));
-    }
-    if (enemy.gold > 0) {
-        battle_.log.push_back(std::format("Found {} gold.", enemy.gold));
-    }
-    for (const auto& drop : enemy.drops) {
-        std::uniform_real_distribution<double> chance(0.0, 1.0);
-        if (chance(rng_) <= drop.chance) {
-            add_item(drop.item, 1);
-            if (const ItemDef* item = package_->find_item(drop.item)) {
-                battle_.log.push_back(
-                    std::format("Obtained {}!", item->name));
-            }
-        }
-    }
-    while (player_.xp >= player_.level * 20 && player_.level < 99) {
-        player_.xp -= player_.level * 20;
-        ++player_.level;
-        player_.max_hp += 8;
-        player_.max_mp += 4;
-        player_.atk += 2;
-        player_.def += 1;
-        player_.hp = player_.max_hp;
-        player_.mp = player_.max_mp;
-        battle_.log.push_back(
-            std::format("Level up! You are now level {}.", player_.level));
-    }
-}
-
-void Session::battle_player_attack() {
-    if (!battle_.enemy) {
-        return;
-    }
-    int damage = player_.atk * 2 - battle_.enemy->def +
-                 random_between(rng_, -1, 2);
-    damage = std::max(1, damage);
-    battle_.enemy_hp -= damage;
-    battle_.log.push_back(
-        std::format("You strike {} for {} damage.", battle_.enemy->name,
-                    damage));
-    if (battle_.enemy_hp <= 0) {
-        battle_.enemy_hp = 0;
-        battle_victory();
-        return;
-    }
-    battle_enemy_turn(false);
-}
-
-void Session::battle_defend() {
-    battle_.log.push_back("You raise your guard.");
-    battle_enemy_turn(true);
-}
-
-void Session::battle_enemy_turn(bool player_defending) {
-    if (!battle_.enemy) {
-        return;
-    }
-    int damage =
-        battle_.enemy->atk * 2 - player_.def + random_between(rng_, -1, 1);
-    damage = std::max(1, damage);
-    if (player_defending) {
-        damage = std::max(1, (damage + 1) / 2);
-        battle_.log.push_back("You absorb part of the blow.");
-    }
-    player_.hp = std::max(0, player_.hp - damage);
-    battle_.log.push_back(
-        std::format("{} hits you for {} damage.", battle_.enemy->name, damage));
-    if (player_.hp <= 0) {
-        battle_.log.push_back("You collapse...");
-        battle_.phase = BattleData::Phase::Defeat;
-    }
-}
-
-void Session::battle_use_item(std::size_t index) {
-    const auto items = inventory_list();
-    if (index >= items.size()) {
-        return;
-    }
-    const ItemDef& item = *items[index].first;
-    if (item.kind == ItemDef::Kind::Heal) {
-        player_.hp = std::clamp(player_.hp + item.amount, 0, player_.max_hp);
-        battle_.log.push_back(std::format("You use {} and recover HP.", item.name));
-    } else if (item.kind == ItemDef::Kind::Mana) {
-        player_.mp = std::clamp(player_.mp + item.amount, 0, player_.max_mp);
-        battle_.log.push_back(std::format("You use {} and recover MP.", item.name));
-    } else {
-        battle_.log.push_back("That item cannot be used.");
-        return;
-    }
-    remove_item(item.id, 1);
-    battle_.item_menu = false;
-    battle_enemy_turn(false);
-}
-
-void Session::battle_flee() {
-    std::uniform_int_distribution<int> chance(0, 1);
-    if (chance(rng_) == 0) {
-        battle_.log.push_back("You slip away from the fight.");
-        battle_.phase = BattleData::Phase::Fled;
-        return;
-    }
-    battle_.log.push_back("You failed to flee!");
-    battle_enemy_turn(false);
-}
-
-void Session::action_battle(Action action) {
-    battle_action(action);
-}
-
-void Session::battle_action(Action action) {
-    if (!battle_.enemy) {
-        finish_battle();
-        return;
-    }
-    if (battle_.phase != BattleData::Phase::PlayerTurn) {
-        if (action == Action::Confirm) {
-            finish_battle();
-        }
-        return;
-    }
-    if (battle_.item_menu) {
-        const auto items = inventory_list();
-        const int count = static_cast<int>(items.size());
-        switch (action) {
-        case Action::Up:
-            battle_.item_index =
-                wrap_index(battle_.item_index - 1, std::max(count, 1));
-            break;
-        case Action::Down:
-            battle_.item_index =
-                wrap_index(battle_.item_index + 1, std::max(count, 1));
-            break;
-        case Action::Confirm:
-            if (count == 0) {
-                battle_.item_menu = false;
-            } else {
-                battle_use_item(
-                    static_cast<std::size_t>(battle_.item_index));
-            }
-            break;
-        case Action::Menu:
-        case Action::Cancel:
-            battle_.item_menu = false;
-            break;
-        default:
-            break;
-        }
-        return;
-    }
-    switch (action) {
-    case Action::Up:
-        battle_.menu_index = wrap_index(battle_.menu_index - 1, 4);
-        break;
-    case Action::Down:
-        battle_.menu_index = wrap_index(battle_.menu_index + 1, 4);
-        break;
-    case Action::Confirm:
-        switch (battle_.menu_index) {
-        case 0:
-            battle_player_attack();
-            break;
-        case 1:
-            battle_defend();
-            break;
-        case 2: {
-            const auto items = inventory_list();
-            if (items.empty()) {
-                push_toast("You have no usable items.");
-            } else {
-                battle_.item_menu = true;
-                battle_.item_index = 0;
-            }
-            break;
-        }
-        case 3:
-            battle_flee();
-            break;
-        }
-        break;
-    default:
-        break;
-    }
-}
-
-void Session::finish_battle() {
-    last_battle_result_ = battle_.phase == BattleData::Phase::Victory ? "win"
-                          : battle_.phase == BattleData::Phase::Defeat
-                              ? "defeat"
-                              : "flee";
-    battle_ = BattleData{};
-    state_ = SessionState::Explore;
-    if (!music_before_battle_.empty()) {
-        queue_music(music_before_battle_);
-    } else if (!map_->music.empty()) {
-        queue_music(map_->music);
-    } else {
-        queue_stop_music();
-    }
-    music_before_battle_.clear();
-    if (script_active_) {
-        run_script();
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Danger zone
-// ---------------------------------------------------------------------------
-
-void Session::perform_exec(const std::string& command) {
-    OutputData data;
-    data.command = command;
-    if (!config_.trust.exec) {
-        data.blocked = true;
-        data.exit_code = -1;
-        data.text =
-            "Blocked: this scenario was not granted the 'exec' permission.\n"
-            "Restart the scenario and allow dangerous permissions, or launch "
-            "the engine with --trust.";
-        exec_exit_ = -1;
-        output_ = std::move(data);
-        state_ = SessionState::CommandOutput;
-        script_yielded_ = true;
-        return;
-    }
-    const CommandResult result = run_shell_command(command);
-    data.exit_code = result.exit_code;
-    data.text = result.output;
-    if (data.text.empty()) {
-        data.text = "(no output)";
-    }
-    exec_exit_ = result.exit_code;
-    output_ = std::move(data);
-    state_ = SessionState::CommandOutput;
-    script_yielded_ = true;
-}
-
-void Session::perform_read_file(const std::string& path,
-                                const std::string& target) {
-    fs_ok_ = false;
-    if (!(config_.trust.files_read || config_.trust.files_write)) {
-        set_variable(target, script::Value::string_value({}));
-        push_toast("read_file blocked by permissions.");
-        return;
-    }
-    const auto content = read_text_file_limited(path, 256 * 1024);
-    if (!content) {
-        set_variable(target, script::Value::string_value({}));
-        push_toast(std::format("read_file failed: {}", content.error()));
-        return;
-    }
-    set_variable(target, script::Value::string_value(*content));
-    fs_ok_ = true;
-}
-
-void Session::perform_write_file(const std::string& path,
-                                 const std::string& content) {
-    fs_ok_ = false;
-    if (!config_.trust.files_write) {
-        push_toast("write_file blocked by permissions.");
-        return;
-    }
-    const auto written = write_text_file(path, content);
-    if (!written) {
-        push_toast(std::format("write_file failed: {}", written.error()));
-        return;
-    }
-    fs_ok_ = true;
 }
 
 // ---------------------------------------------------------------------------
@@ -1757,6 +1450,9 @@ script::Value Session::get_variable(std::string_view path) const {
         if (name == "def") {
             return script::Value::number_value(player_.def);
         }
+        if (name == "speed") {
+            return script::Value::number_value(player_.speed);
+        }
         if (name == "gold") {
             return script::Value::number_value(player_.gold);
         }
@@ -1781,16 +1477,46 @@ script::Value Session::get_variable(std::string_view path) const {
         return script::Value::number_value(py_);
     }
     if (path == "os") {
-        return script::Value::string_value(kPlatform);
+        return script::Value::string_value(
+#ifdef _WIN32
+            "windows"
+#elif defined(__APPLE__)
+            "macos"
+#else
+            "linux"
+#endif
+        );
     }
     if (path == "battle.result") {
         return script::Value::string_value(last_battle_result_);
+    }
+    if (path == "battle.rounds") {
+        return script::Value::number_value(
+            battle_ ? battle_->rounds() : last_battle_rounds_);
+    }
+    if (path == "battle.damage_dealt") {
+        return script::Value::number_value(
+            battle_ ? battle_->damage_dealt() : last_battle_damage_dealt_);
+    }
+    if (path == "battle.damage_taken") {
+        return script::Value::number_value(
+            battle_ ? battle_->damage_taken() : last_battle_damage_taken_);
     }
     if (path == "exec.exit") {
         return script::Value::number_value(exec_exit_);
     }
     if (path == "fs.ok") {
         return script::Value::bool_value(fs_ok_);
+    }
+    if (path == "skill_points") {
+        return script::Value::number_value(progression_.skill_points);
+    }
+    if (path == "class") {
+        return script::Value::string_value(progression_.class_id);
+    }
+    if (path == "party_size") {
+        return script::Value::number_value(
+            static_cast<std::int64_t>(party_actor_ids_.size()) + 1);
     }
     if (const auto value = stat(path)) {
         return *value;
@@ -1818,11 +1544,13 @@ void Session::set_variable(std::string_view path,
     auto set_stat = [&](std::string_view name) -> bool {
         const std::int64_t number = value.as_number();
         if (name == "hp") {
-            player_.hp = std::clamp(static_cast<int>(number), 0, player_.max_hp);
+            player_.hp =
+                std::clamp(static_cast<int>(number), 0, player_.max_hp);
             return true;
         }
         if (name == "mp") {
-            player_.mp = std::clamp(static_cast<int>(number), 0, player_.max_mp);
+            player_.mp =
+                std::clamp(static_cast<int>(number), 0, player_.max_mp);
             return true;
         }
         if (name == "gold") {
@@ -1839,6 +1567,7 @@ void Session::set_variable(std::string_view path,
         }
         if (name == "level") {
             player_.level = std::clamp(static_cast<int>(number), 1, 99);
+            recalc_player_stats(false);
             return true;
         }
         if (name == "xp") {
@@ -1868,6 +1597,15 @@ void Session::set_variable(std::string_view path,
     }
 }
 
+std::int64_t Session::random_int(std::int64_t minimum,
+                                 std::int64_t maximum) const {
+    if (minimum > maximum) {
+        std::swap(minimum, maximum);
+    }
+    std::uniform_int_distribution<std::int64_t> distribution(minimum, maximum);
+    return distribution(const_cast<std::mt19937&>(rng_));
+}
+
 void Session::clamp_player() {
     player_.max_hp = std::max(1, player_.max_hp);
     player_.max_mp = std::max(0, player_.max_mp);
@@ -1879,7 +1617,7 @@ void Session::clamp_player() {
 }
 
 // ---------------------------------------------------------------------------
-// Inventory
+// Inventory primitives
 // ---------------------------------------------------------------------------
 
 int Session::add_item(std::string_view item_id, int count) {
@@ -1905,55 +1643,23 @@ int Session::remove_item(std::string_view item_id, int count) {
     return removed;
 }
 
-std::vector<std::pair<const ItemDef*, int>> Session::inventory_list() const {
-    std::vector<std::pair<const ItemDef*, int>> result;
-    for (const auto& item : package_->manifest().items) {
-        const auto found = inventory_.find(item.id);
-        if (found != inventory_.end() && found->second > 0) {
-            result.emplace_back(&item, found->second);
-        }
-    }
-    return result;
-}
-
-bool Session::use_item(std::size_t inventory_index) {
-    const auto items = inventory_list();
-    if (inventory_index >= items.size()) {
-        return false;
-    }
-    const ItemDef& item = *items[inventory_index].first;
-    if (item.kind == ItemDef::Kind::Heal) {
-        player_.hp = std::clamp(player_.hp + item.amount, 0, player_.max_hp);
-        remove_item(item.id, 1);
-        push_toast(std::format("Used {} (+{} HP).", item.name, item.amount));
-        return true;
-    }
-    if (item.kind == ItemDef::Kind::Mana) {
-        player_.mp = std::clamp(player_.mp + item.amount, 0, player_.max_mp);
-        remove_item(item.id, 1);
-        push_toast(std::format("Used {} (+{} MP).", item.name, item.amount));
-        return true;
-    }
-    push_toast("That item cannot be used.");
-    return false;
-}
-
 // ---------------------------------------------------------------------------
 // Save / load
 // ---------------------------------------------------------------------------
 
 bool Session::save_game(int slot) {
     if (script_active_) {
-        push_toast("You cannot save right now.");
+        push_toast(gf::tr("toast.cannot_save_now"));
         return false;
     }
     const auto written = store_.save(slot, build_save_json());
     if (!written) {
-        push_toast(std::format("Save failed: {}", written.error()));
+        push_toast(gf::trf("toast.save_failed", written.error()));
         return false;
     }
+    save_profile();
     refresh_slots();
-    push_toast(std::format("Saved to slot {}.", slot));
+    push_toast(gf::trf("toast.saved_slot", slot));
     return true;
 }
 
@@ -1971,8 +1677,8 @@ json::Value Session::build_save_json() const {
     root.set("map", json::Value::make_string(map_ ? map_->id : std::string()));
     root.set("x", json::Value::make_number(px_));
     root.set("y", json::Value::make_number(py_));
-    root.set("facing", json::Value::make_string(
-                           std::string(facing_name(facing_))));
+    root.set("facing",
+             json::Value::make_string(std::string(facing_name(facing_))));
 
     json::Value player = json::Value::make_object();
     player.set("name", json::Value::make_string(player_.name));
@@ -1983,9 +1689,33 @@ json::Value Session::build_save_json() const {
     player.set("max_mp", json::Value::make_number(player_.max_mp));
     player.set("atk", json::Value::make_number(player_.atk));
     player.set("def", json::Value::make_number(player_.def));
+    player.set("speed", json::Value::make_number(player_.speed));
     player.set("gold", json::Value::make_number(player_.gold));
     player.set("xp", json::Value::make_number(player_.xp));
     root.set("player", std::move(player));
+
+    json::Value progression = json::Value::make_object();
+    progression.set("class",
+                    json::Value::make_string(progression_.class_id));
+    progression.set("skill_points",
+                    json::Value::make_number(progression_.skill_points));
+    json::Value learned = json::Value::make_array();
+    for (const auto& skill : progression_.learned_skills) {
+        learned.push(json::Value::make_string(skill));
+    }
+    progression.set("learned_skills", std::move(learned));
+    json::Value equipment = json::Value::make_object();
+    for (const auto& [slot, item_id] : progression_.equipment) {
+        equipment.set(slot, json::Value::make_string(item_id));
+    }
+    progression.set("equipment", std::move(equipment));
+    root.set("progression", std::move(progression));
+
+    json::Value party = json::Value::make_array();
+    for (const auto& actor : party_actor_ids_) {
+        party.push(json::Value::make_string(actor));
+    }
+    root.set("party", std::move(party));
 
     json::Value inventory = json::Value::make_array();
     for (const auto& [item_id, count] : inventory_) {
@@ -2019,41 +1749,41 @@ json::Value Session::build_save_json() const {
 std::expected<void, std::string> Session::apply_save_json(
     const json::Value& root) {
     if (!root.is_object()) {
-        return std::unexpected("save file is not a JSON object");
+        return std::unexpected(gf::tr("error.save.not_object"));
     }
     const json::Value* format = root.find("format");
     if (!format || !format->is_number() || format->as_int(0) != 1) {
-        return std::unexpected("unsupported save format");
+        return std::unexpected(gf::tr("error.save.unsupported_format"));
     }
     const json::Value* game_id = root.find("game_id");
     if (!game_id || !game_id->is_string() ||
         game_id->as_string() != package_->game_id()) {
-        return std::unexpected("save belongs to a different scenario");
+        return std::unexpected(gf::tr("error.save.other_scenario"));
     }
     const json::Value* version = root.find("game_version");
     if (version && version->is_string() &&
         !package_->manifest().version.empty() &&
         version->as_string() != package_->manifest().version) {
-        return std::unexpected(
-            "save was created for a different scenario version");
+        return std::unexpected(gf::tr("error.save.other_version"));
     }
     const json::Value* map_id = root.find("map");
     if (!map_id || !map_id->is_string()) {
-        return std::unexpected("save is missing its map");
+        return std::unexpected(gf::tr("error.save.missing_map"));
     }
     const MapDef* map = package_->find_map(map_id->as_string());
     if (!map) {
-        return std::unexpected("save references an unknown map");
+        return std::unexpected(gf::tr("error.save.unknown_map"));
     }
     const json::Value* x_value = root.find("x");
     const json::Value* y_value = root.find("y");
-    if (!x_value || !y_value || !x_value->is_number() || !y_value->is_number()) {
-        return std::unexpected("save is missing its position");
+    if (!x_value || !y_value || !x_value->is_number() ||
+        !y_value->is_number()) {
+        return std::unexpected(gf::tr("error.save.missing_position"));
     }
     const int x = static_cast<int>(x_value->as_int(0));
     const int y = static_cast<int>(y_value->as_int(0));
     if (!map->in_bounds(x, y) || !map->walkable(x, y)) {
-        return std::unexpected("save position is not walkable");
+        return std::unexpected(gf::tr("error.save.not_walkable"));
     }
     Facing facing = Facing::Down;
     if (const json::Value* facing_value = root.find("facing");
@@ -2064,13 +1794,14 @@ std::expected<void, std::string> Session::apply_save_json(
     }
     const json::Value* player_value = root.find("player");
     if (!player_value || !player_value->is_object()) {
-        return std::unexpected("save is missing player data");
+        return std::unexpected(gf::tr("error.save.missing_player"));
     }
     const json::Value* playtime = root.find("playtime_ms");
     const std::int64_t saved_playtime =
         playtime && playtime->is_number() ? playtime->as_int(0) : 0;
 
     PlayerState player;
+    player.glyph = package_->manifest().player.glyph;
     auto read_int = [&](std::string_view key, int& target, int minimum,
                         int maximum) -> bool {
         const json::Value* value = player_value->find(key);
@@ -2086,15 +1817,76 @@ std::expected<void, std::string> Session::apply_save_json(
         player.name = std::string(name_value->as_string());
     }
     read_int("level", player.level, 1, 99);
-    read_int("max_hp", player.max_hp, 1, 9999);
-    read_int("max_mp", player.max_mp, 0, 9999);
-    read_int("hp", player.hp, 0, player.max_hp);
-    read_int("mp", player.mp, 0, player.max_mp);
-    read_int("atk", player.atk, 0, 9999);
-    read_int("def", player.def, 0, 9999);
+    read_int("hp", player.hp, 0, 9999);
+    read_int("mp", player.mp, 0, 9999);
     read_int("gold", player.gold, 0, 9999999);
     read_int("xp", player.xp, 0, 9999999);
-    player.glyph = package_->manifest().player.glyph;
+
+    ProgressionState progression;
+    if (const json::Value* progression_value = root.find("progression");
+        progression_value && progression_value->is_object()) {
+        if (const json::Value* cls = progression_value->find("class");
+            cls && cls->is_string()) {
+            progression.class_id = std::string(cls->as_string());
+            if (!progression.class_id.empty() &&
+                !package_->find_class(progression.class_id)) {
+                return std::unexpected(gf::tr("error.save.unknown_class"));
+            }
+        }
+        if (const json::Value* points =
+                progression_value->find("skill_points");
+            points && points->is_number()) {
+            progression.skill_points =
+                std::clamp(static_cast<int>(points->as_int(0)), 0, 9999);
+        }
+        if (const json::Value* learned =
+                progression_value->find("learned_skills");
+            learned && learned->is_array()) {
+            for (std::size_t index = 0; index < learned->size(); ++index) {
+                const json::Value& entry = (*learned)[index];
+                if (!entry.is_string() ||
+                    !package_->find_skill(entry.as_string())) {
+                    return std::unexpected(
+                        gf::tr("error.save.unknown_skill"));
+                }
+                progression.learned_skills.emplace(entry.as_string());
+            }
+        }
+        if (const json::Value* equipment =
+                progression_value->find("equipment");
+            equipment && equipment->is_object()) {
+            for (const auto& [slot, item] : equipment->object_items()) {
+                const auto parsed_slot = parse_equip_slot(slot);
+                if (!parsed_slot || !item.is_string()) {
+                    return std::unexpected(
+                        gf::tr("error.save.invalid_equipment"));
+                }
+                const ItemDef* definition =
+                    package_->find_item(item.as_string());
+                if (!definition || !definition->slot() ||
+                    definition->slot() != parsed_slot) {
+                    return std::unexpected(
+                        gf::tr("error.save.invalid_equipment_item"));
+                }
+                progression.equipment[slot] = std::string(item.as_string());
+            }
+        }
+    }
+
+    std::vector<std::string> party;
+    if (const json::Value* party_value = root.find("party");
+        party_value && party_value->is_array()) {
+        for (std::size_t index = 0; index < party_value->size(); ++index) {
+            const json::Value& entry = (*party_value)[index];
+            if (!entry.is_string()) {
+                return std::unexpected(gf::tr("error.save.invalid_party"));
+            }
+            if (!package_->find_actor(entry.as_string())) {
+                return std::unexpected(gf::tr("error.save.unknown_actor"));
+            }
+            party.emplace_back(entry.as_string());
+        }
+    }
 
     std::map<std::string, int, std::less<>> inventory;
     if (const json::Value* inventory_value = root.find("inventory");
@@ -2105,14 +1897,13 @@ std::expected<void, std::string> Session::apply_save_json(
             const json::Value* count = entry.find("count");
             if (!item_id || !item_id->is_string() || !count ||
                 !count->is_number()) {
-                return std::unexpected("save has an invalid inventory entry");
+                return std::unexpected(gf::tr("error.save.invalid_inventory"));
             }
             if (!package_->find_item(item_id->as_string())) {
-                return std::unexpected(
-                    "save references an unknown item");
+                return std::unexpected(gf::tr("error.save.unknown_item"));
             }
-            const int amount = std::clamp(
-                static_cast<int>(count->as_int(0)), 0, 9999);
+            const int amount =
+                std::clamp(static_cast<int>(count->as_int(0)), 0, 9999);
             if (amount > 0) {
                 inventory[std::string(item_id->as_string())] = amount;
             }
@@ -2127,7 +1918,7 @@ std::expected<void, std::string> Session::apply_save_json(
             const json::Value* key = entry.find("key");
             const json::Value* value = entry.find("value");
             if (!key || !key->is_string() || !value) {
-                return std::unexpected("save has an invalid flag entry");
+                return std::unexpected(gf::tr("error.save.invalid_flag"));
             }
             flags[std::string(key->as_string())] = json_to_value(*value);
         }
@@ -2144,9 +1935,9 @@ std::expected<void, std::string> Session::apply_save_json(
         }
     }
 
-    // Commit.
     player_ = player;
-    clamp_player();
+    progression_ = std::move(progression);
+    party_actor_ids_ = std::move(party);
     inventory_ = std::move(inventory);
     flags_ = std::move(flags);
     vars_.clear();
@@ -2160,8 +1951,13 @@ std::expected<void, std::string> Session::apply_save_json(
     script_active_ = false;
     dialogue_ = DialogueData{};
     choice_ = ChoiceData{};
-    battle_ = BattleData{};
+    battle_.reset();
     wait_remaining_ms_ = 0;
+    recalc_player_stats(false);
+    player_.hp = std::clamp(player_.hp, 0, player_.max_hp);
+    player_.mp = std::clamp(player_.mp, 0, player_.max_mp);
+    hover_tile_.reset();
+    walk_path_.clear();
     state_ = SessionState::Explore;
     if (!map_->music.empty()) {
         queue_music(map_->music);
@@ -2174,28 +1970,30 @@ std::expected<void, std::string> Session::apply_save_json(
 bool Session::load_game(int slot) {
     const auto loaded = store_.load(slot);
     if (!loaded) {
-        push_toast(std::format("Load failed: {}", loaded.error()));
+        push_toast(gf::trf("toast.load_failed", loaded.error()));
         return false;
     }
     const auto applied = apply_save_json(*loaded);
     if (!applied) {
-        push_toast(std::format("Load failed: {}", applied.error()));
+        push_toast(gf::trf("toast.load_failed", applied.error()));
         return false;
     }
     refresh_slots();
-    push_toast(std::format("Loaded slot {}.", slot));
+    push_toast(gf::trf("toast.loaded_slot", slot));
     return true;
 }
 
 std::string Session::slot_line(const SaveSlotInfo& info) const {
     if (!info.exists) {
-        return std::format("Slot {}  -- empty --", info.slot);
+        return gf::trf("save.slot_empty", info.slot);
     }
     const std::string location =
-        info.location.empty() ? "unknown" : info.location;
-    return std::format("Slot {}  {}  Lv {}  {}  {}", info.slot, location,
-                       info.level, playtime_text(info.playtime_ms),
-                       info.saved_at);
+        info.location.empty() ? gf::tr("save.unknown_location") : info.location;
+    const std::int64_t total_seconds = info.playtime_ms / 1000;
+    const std::int64_t minutes = total_seconds / 60;
+    const std::int64_t seconds = total_seconds % 60;
+    return gf::trf("save.slot_line", info.slot, location, info.level, minutes,
+                   seconds, info.saved_at);
 }
 
 // ---------------------------------------------------------------------------
@@ -2258,6 +2056,7 @@ void Session::action_ending(Action action) {
     if (action == Action::Confirm || action == Action::Cancel) {
         state_ = SessionState::Title;
         title_index_ = 0;
+        save_profile();
         refresh_slots();
         if (package_->find_music("title") && package_->music_data("title")) {
             queue_music("title");
@@ -2283,6 +2082,9 @@ std::string Session::debug_snapshot() const {
     root.set("script_active", json::Value::make_bool(script_active_));
     root.set("exec_exit", json::Value::make_number(exec_exit_));
     root.set("fs_ok", json::Value::make_bool(fs_ok_));
+    root.set("battle_active", json::Value::make_bool(battle_ != nullptr));
+    root.set("last_battle_rounds",
+             json::Value::make_number(last_battle_rounds_));
     if (state_ == SessionState::Dialogue) {
         root.set("dialogue", json::Value::make_string(dialogue_.rendered));
         root.set("dialogue_speaker",
@@ -2304,21 +2106,15 @@ std::string Session::debug_snapshot() const {
         root.set("command_exit", json::Value::make_number(output_.exit_code));
         root.set("command_blocked", json::Value::make_bool(output_.blocked));
     }
+    if (battle_) {
+        root.set("battle_round", json::Value::make_number(battle_->rounds()));
+        root.set("battle_damage_dealt",
+                 json::Value::make_number(battle_->damage_dealt()));
+        root.set("battle_damage_taken",
+                 json::Value::make_number(battle_->damage_taken()));
+    }
     if (state_ == SessionState::Ending) {
         root.set("ending", json::Value::make_string(ending_.message));
-    }
-    if (!battle_.log.empty()) {
-        json::Value log = json::Value::make_array();
-        for (const auto& line : battle_.log) {
-            log.push(json::Value::make_string(line));
-        }
-        root.set("battle_log", std::move(log));
-        if (battle_.enemy) {
-            root.set("battle_enemy",
-                     json::Value::make_string(battle_.enemy->id));
-            root.set("battle_enemy_hp",
-                     json::Value::make_number(battle_.enemy_hp));
-        }
     }
 
     json::Value player = json::Value::make_object();
@@ -2330,6 +2126,7 @@ std::string Session::debug_snapshot() const {
     player.set("max_mp", json::Value::make_number(player_.max_mp));
     player.set("atk", json::Value::make_number(player_.atk));
     player.set("def", json::Value::make_number(player_.def));
+    player.set("speed", json::Value::make_number(player_.speed));
     player.set("gold", json::Value::make_number(player_.gold));
     player.set("xp", json::Value::make_number(player_.xp));
     root.set("player", std::move(player));
@@ -2345,6 +2142,48 @@ std::string Session::debug_snapshot() const {
         flags.set(key, value_to_json(value));
     }
     root.set("flags", std::move(flags));
+
+    json::Value progression = json::Value::make_object();
+    progression.set("class",
+                    json::Value::make_string(progression_.class_id));
+    progression.set("skill_points",
+                    json::Value::make_number(progression_.skill_points));
+    json::Value learned = json::Value::make_array();
+    for (const auto& skill : progression_.learned_skills) {
+        learned.push(json::Value::make_string(skill));
+    }
+    progression.set("learned_skills", std::move(learned));
+    json::Value equipment = json::Value::make_object();
+    for (const auto& [slot, item_id] : progression_.equipment) {
+        equipment.set(slot, json::Value::make_string(item_id));
+    }
+    progression.set("equipment", std::move(equipment));
+    root.set("progression", std::move(progression));
+
+    json::Value party = json::Value::make_array();
+    for (const auto& actor : party_actor_ids_) {
+        party.push(json::Value::make_string(actor));
+    }
+    root.set("party", std::move(party));
+
+    json::Value profile = json::Value::make_object();
+    profile.set("playthroughs", json::Value::make_number(profile_.playthroughs));
+    profile.set("total_playtime_ms",
+                json::Value::make_number(profile_.total_playtime_ms));
+    profile.set("steps", json::Value::make_number(profile_.steps));
+    profile.set("battles_won", json::Value::make_number(profile_.battles_won));
+    profile.set("battles_lost",
+                json::Value::make_number(profile_.battles_lost));
+    profile.set("battles_fled",
+                json::Value::make_number(profile_.battles_fled));
+    profile.set("items_used", json::Value::make_number(profile_.items_used));
+    profile.set("deaths", json::Value::make_number(profile_.deaths));
+    json::Value achievements = json::Value::make_array();
+    for (const auto& achievement : profile_.achievements) {
+        achievements.push(json::Value::make_string(achievement));
+    }
+    profile.set("achievements", std::move(achievements));
+    root.set("profile", std::move(profile));
 
     json::Value toasts = json::Value::make_array();
     for (const auto& toast : toasts_) {

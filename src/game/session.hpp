@@ -1,7 +1,10 @@
-﻿// GlyphForge - game session: title, exploration, dialogue, battles, menus.
+// GlyphForge - game session: title, exploration, dialogue, battles, menus.
 #pragma once
 
+#include "action.hpp"
+#include "battle.hpp"
 #include "content.hpp"
+#include "profile.hpp"
 #include "save.hpp"
 #include "script.hpp"
 #include "ui/canvas.hpp"
@@ -23,25 +26,16 @@
 
 namespace gf::game {
 
-enum class Action {
-    Up,
-    Down,
-    Left,
-    Right,
-    Confirm,
-    Cancel,
-    Menu,
-    PageUp,
-    PageDown,
-    ToggleTheme,
-};
-
 enum class SessionState {
     Title,
+    ClassSelect,
     Explore,
     Pause,
-    Items,
+    Inventory,
     Status,
+    Stats,
+    Skills,
+    Achievements,
     SaveMenu,
     LoadMenu,
     Info,
@@ -86,6 +80,7 @@ struct PlayerState {
     int max_mp = 20;
     int atk = 8;
     int def = 4;
+    int speed = 5;
     int gold = 0;
     int xp = 0;
 };
@@ -102,6 +97,12 @@ public:
     void action(Action action);
     void tick(int elapsed_ms);
     void draw(Canvas& canvas) const;
+
+    // Mouse input in terminal cell coordinates. Hover highlights the map tile
+    // under the cursor; a left click starts BFS auto-walk.
+    void mouse_move(int x, int y);
+    void mouse_click(int x, int y);
+    void mouse_leave();
 
     bool quit_requested() const { return quit_requested_; }
     bool scenario_menu_requested() const { return scenario_menu_requested_; }
@@ -127,6 +128,10 @@ public:
     const std::string& last_battle_result() const {
         return last_battle_result_;
     }
+    const ProgressionState& progression() const { return progression_; }
+    const ProfileData& profile() const { return profile_; }
+    const std::vector<std::string>& party() const { return party_actor_ids_; }
+    bool battle_active() const { return battle_ != nullptr; }
 
     // Stable, machine-readable snapshot (used by --replay test harnesses).
     std::string debug_snapshot() const;
@@ -134,12 +139,14 @@ public:
     // script::EvalContext
     script::Value get_variable(std::string_view path) const override;
     void set_variable(std::string_view path, const script::Value& value) override;
+    std::int64_t random_int(std::int64_t minimum,
+                            std::int64_t maximum) const override;
 
 private:
-    enum class MenuOrigin { Title, Pause };
-
-    // --- title/menu items -------------------------------------------------
+    // --- menus ------------------------------------------------------------
+    enum class MenuOrigin { Title, Pause, Explore };
     enum class TitleItem { NewGame, Continue, Load, Info, Change, Quit };
+
     struct TitleEntry {
         TitleItem item;
         std::string label;
@@ -147,7 +154,20 @@ private:
     };
     std::vector<TitleEntry> title_menu() const;
 
-    enum class PauseItem { Resume, Items, Status, Save, Load, Theme, Info, Title };
+    enum class PauseItem {
+        Resume,
+        Inventory,
+        Skills,
+        Achievements,
+        Stats,
+        Status,
+        Save,
+        Load,
+        Theme,
+        Language,
+        Info,
+        Title
+    };
     struct PauseEntry {
         PauseItem item;
         std::string label;
@@ -171,6 +191,7 @@ private:
 
     // --- world ------------------------------------------------------------
     void reset_world();
+    void start_new_game_with_class(std::string_view class_id);
     void enter_map(const std::string& map_id, int x, int y, Facing facing,
                    bool run_on_enter);
     void try_move(Facing direction);
@@ -181,12 +202,20 @@ private:
     bool trigger_fired(const std::string& map_id, const std::string& id) const;
     void mark_trigger_fired(const std::string& map_id, const std::string& id);
 
-    // --- player state -----------------------------------------------------
+    // --- progression/player ----------------------------------------------
+    void recalc_player_stats(bool heal_to_full);
     void clamp_player();
     int add_item(std::string_view item_id, int count);
     int remove_item(std::string_view item_id, int count);
-    bool use_item(std::size_t inventory_index);
+    bool use_consumable(const ItemDef& item);
+    bool equip_item(std::string_view item_id, std::string* error);
+    bool unequip_slot(EquipSlot slot, std::string* error);
     std::vector<std::pair<const ItemDef*, int>> inventory_list() const;
+    std::vector<const SkillDef*> battle_skills() const;
+    void gain_xp(int amount);
+    void sync_profile();
+    void save_profile();
+    void add_step();
 
     // --- dialogue/choice --------------------------------------------------
     void advance_dialogue();
@@ -194,16 +223,11 @@ private:
     void reveal_dialogue();
 
     // --- battle -----------------------------------------------------------
-    void start_battle(const EnemyDef& enemy);
-    void battle_action(Action action);
-    void battle_player_attack();
-    void battle_defend();
-    void battle_use_item(std::size_t index);
-    void battle_flee();
-    void battle_enemy_turn(bool player_defending);
-    void battle_victory();
+    BattleSetup build_battle_setup(std::string_view enemy_or_encounter,
+                                   std::string* error);
+    void start_battle(std::string_view enemy_or_encounter);
     void finish_battle();
-    std::string battle_music_restore() const;
+    void battle_rewards();
 
     // --- dangerous actions ------------------------------------------------
     void perform_exec(const std::string& command);
@@ -227,9 +251,13 @@ private:
 
     // --- screen handlers --------------------------------------------------
     void action_title(Action action);
+    void action_class_select(Action action);
     void action_explore(Action action);
     void action_pause(Action action);
-    void action_items(Action action);
+    void action_inventory(Action action);
+    void action_skills(Action action);
+    void action_achievements(Action action);
+    void action_stats(Action action);
     void action_status(Action action);
     void action_save_menu(Action action);
     void action_load_menu(Action action);
@@ -247,15 +275,27 @@ private:
     void open_load(MenuOrigin origin);
     void close_submenu();
 
-    // --- rendering helpers (render.cpp) -----------------------------------
+    // --- mouse/pathfinding -----------------------------------------------
+    std::optional<std::pair<int, int>> tile_from_screen(int x, int y) const;
+    std::vector<std::pair<int, int>> find_path(
+        std::pair<int, int> start, std::pair<int, int> goal) const;
+    void start_auto_walk(std::pair<int, int> goal);
+    void tick_auto_walk(int elapsed_ms);
+
+    // --- rendering (render.cpp) -------------------------------------------
     void draw_title(Canvas& canvas) const;
+    void draw_class_select(Canvas& canvas) const;
     void draw_explore(Canvas& canvas) const;
-    void draw_map_view(Canvas& canvas, int top, int height, bool with_player) const;
+    void draw_map_view(Canvas& canvas, int top, int height,
+                       bool with_player) const;
     void draw_dialogue(Canvas& canvas) const;
     void draw_choice(Canvas& canvas) const;
     void draw_pause(Canvas& canvas) const;
-    void draw_items(Canvas& canvas) const;
+    void draw_inventory(Canvas& canvas) const;
     void draw_status(Canvas& canvas) const;
+    void draw_stats(Canvas& canvas) const;
+    void draw_skills(Canvas& canvas) const;
+    void draw_achievements(Canvas& canvas) const;
     void draw_save_menu(Canvas& canvas) const;
     void draw_load_menu(Canvas& canvas) const;
     void draw_info(Canvas& canvas) const;
@@ -268,7 +308,6 @@ private:
                    bool enabled_all = true) const;
 
     // --- data -------------------------------------------------------------
-
     struct DialogueData {
         std::string speaker;
         std::string text;
@@ -281,19 +320,6 @@ private:
         std::string prompt;
         std::vector<script::ChoiceOption> options;
         int selected = 0;
-    };
-
-    struct BattleData {
-        enum class Phase { PlayerTurn, Victory, Defeat, Fled };
-
-        const EnemyDef* enemy = nullptr;
-        int enemy_hp = 0;
-        int menu_index = 0;
-        bool item_menu = false;
-        int item_index = 0;
-        Phase phase = Phase::PlayerTurn;
-        std::vector<std::string> log;
-        bool defending = false;
     };
 
     struct OutputData {
@@ -317,11 +343,15 @@ private:
     const Package* package_ = nullptr;
     std::map<std::string, script::ProgramPtr, std::less<>> programs_;
     SaveStore store_;
+    ProfileStore profile_store_;
+    ProfileData profile_;
     Theme theme_ = Theme::Dark;
     std::mt19937 rng_;
 
     SessionState state_ = SessionState::Title;
     PlayerState player_;
+    ProgressionState progression_;
+    std::vector<std::string> party_actor_ids_;
     const MapDef* map_ = nullptr;
     int px_ = 0;
     int py_ = 0;
@@ -341,12 +371,15 @@ private:
 
     DialogueData dialogue_;
     ChoiceData choice_;
-    BattleData battle_;
+    std::unique_ptr<TacticalBattle> battle_;
     OutputData output_;
     EndingData ending_;
     int wait_remaining_ms_ = 0;
 
     std::string last_battle_result_;
+    int last_battle_rounds_ = 0;
+    int last_battle_damage_dealt_ = 0;
+    int last_battle_damage_taken_ = 0;
     int exec_exit_ = -1;
     bool fs_ok_ = false;
 
@@ -357,17 +390,34 @@ private:
     std::vector<Toast> toasts_;
     std::vector<SaveSlotInfo> slot_cache_;
     int title_index_ = 0;
+    int class_index_ = 0;
     int pause_index_ = 0;
-    int items_index_ = 0;
+    int inventory_index_ = 0;
+    int skills_index_ = 0;
+    int skills_scroll_ = 0;
+    int achievements_scroll_ = 0;
     int save_index_ = 0;
     int load_index_ = 0;
     int info_scroll_ = 0;
+    MenuOrigin detail_origin_ = MenuOrigin::Pause;
     MenuOrigin save_origin_ = MenuOrigin::Pause;
     MenuOrigin load_origin_ = MenuOrigin::Pause;
     MenuOrigin info_origin_ = MenuOrigin::Title;
     bool quit_requested_ = false;
     bool scenario_menu_requested_ = false;
     bool theme_changed_ = false;
+
+    // Mouse/auto-walk. The viewport cache is written by draw_map_view().
+    std::optional<std::pair<int, int>> hover_tile_;
+    std::deque<std::pair<int, int>> walk_path_;
+    int walk_timer_ms_ = 0;
+    bool mouse_active_ = false;
+    mutable int view_top_ = 1;
+    mutable int view_left_ = 0;
+    mutable int view_width_ = 0;
+    mutable int view_height_ = 0;
+    mutable int view_origin_x_ = 0;
+    mutable int view_origin_y_ = 0;
 };
 
 } // namespace gf::game

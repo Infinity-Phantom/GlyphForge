@@ -230,6 +230,11 @@ AppConfig load_config(const std::filesystem::path& saves_root) {
             config.has_theme = true;
         }
     }
+    if (const json::Value* language = parsed->find("language");
+        language && language->is_string()) {
+        config.language = std::string(language->as_string());
+        config.has_language = !config.language.empty();
+    }
     return config;
 }
 
@@ -237,6 +242,7 @@ void save_config(const std::filesystem::path& saves_root,
                  const AppConfig& config) {
     json::Value root = json::Value::make_object();
     root.set("theme", json::Value::make_string(config.theme));
+    root.set("language", json::Value::make_string(config.language));
     (void)write_file_atomic(saves_root / "config.json",
                             json::dump(root, 2));
 }

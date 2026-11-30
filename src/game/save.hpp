@@ -22,9 +22,11 @@ struct SaveSlotInfo {
 
 struct AppConfig {
     std::string theme = "dark";
+    std::string language = "en";
     // True when a stored player preference exists (saves/config.json with a
     // valid theme). A scenario's own default theme applies otherwise.
     bool has_theme = false;
+    bool has_language = false;
 };
 
 // Manages saves/<game-id>/slot1..3.json plus meta.json (latest slot).

@@ -1,10 +1,12 @@
-// GlyphForge - monochrome terminal cell canvas.
+// GlyphForge - colored terminal cell canvas (monochrome themes by default).
 #include "canvas.hpp"
 
 #include "core/utf8.hpp"
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -15,6 +17,25 @@ namespace {
 const Cell& blank_cell() {
     static const Cell cell{};
     return cell;
+}
+
+// Value of one hexadecimal digit, or -1 when `c` is not a hex digit.
+int hex_digit(char c) {
+    if (c >= '0' && c <= '9') {
+        return c - '0';
+    }
+    if (c >= 'a' && c <= 'f') {
+        return c - 'a' + 10;
+    }
+    if (c >= 'A' && c <= 'F') {
+        return c - 'A' + 10;
+    }
+    return -1;
+}
+
+// Expands one hex digit to its full 8-bit value ("f" -> 0xFF).
+constexpr std::uint8_t hex_expand(int digit) {
+    return static_cast<std::uint8_t>(digit * 0x11);
 }
 
 // Normalises `glyph` to the bytes of a single drawable cell glyph and reports
@@ -42,6 +63,51 @@ std::string normalize_glyph(std::string_view glyph, int& width) {
 }
 
 } // namespace
+
+std::optional<Rgb> parse_rgb(std::string_view text) {
+    // Accepted forms: "#rgb" (each nibble doubled) and "#rrggbb".
+    if (text.size() != 4 && text.size() != 7) {
+        return std::nullopt;
+    }
+    if (text.front() != '#') {
+        return std::nullopt;
+    }
+    const std::string_view digits = text.substr(1);
+    if (digits.size() == 3) {
+        const int r = hex_digit(digits[0]);
+        const int g = hex_digit(digits[1]);
+        const int b = hex_digit(digits[2]);
+        if (r < 0 || g < 0 || b < 0) {
+            return std::nullopt;
+        }
+        return Rgb{hex_expand(r), hex_expand(g), hex_expand(b)};
+    }
+    const int r_hi = hex_digit(digits[0]);
+    const int r_lo = hex_digit(digits[1]);
+    const int g_hi = hex_digit(digits[2]);
+    const int g_lo = hex_digit(digits[3]);
+    const int b_hi = hex_digit(digits[4]);
+    const int b_lo = hex_digit(digits[5]);
+    if (r_hi < 0 || r_lo < 0 || g_hi < 0 || g_lo < 0 || b_hi < 0 ||
+        b_lo < 0) {
+        return std::nullopt;
+    }
+    return Rgb{static_cast<std::uint8_t>((r_hi << 4) | r_lo),
+               static_cast<std::uint8_t>((g_hi << 4) | g_lo),
+               static_cast<std::uint8_t>((b_hi << 4) | b_lo)};
+}
+
+std::string rgb_to_hex(Rgb color) {
+    static constexpr char kDigits[] = "0123456789abcdef";
+    std::string out;
+    out.reserve(7);
+    out.push_back('#');
+    for (const std::uint8_t channel : {color.r, color.g, color.b}) {
+        out.push_back(kDigits[channel >> 4]);
+        out.push_back(kDigits[channel & 0x0F]);
+    }
+    return out;
+}
 
 Canvas::Canvas(int width, int height)
     : width_(std::max(0, width)),
@@ -287,9 +353,17 @@ void Canvas::box(int x, int y, int width, int height, const Style& style,
     }
 
     if (!title.empty() && width >= 5) {
+        Style default_title;
+        default_title.ink = !style.ink;
+        default_title.bold = style.bold;
+        default_title.underline = style.underline;
+        if (style.fg || style.bg) {
+            // The inverse of explicit colours swaps the two channels.
+            default_title.fg = style.bg;
+            default_title.bg = style.fg;
+        }
         const Style title_on_border =
-            title_style ? *title_style
-                        : Style{!style.ink, style.bold, style.underline};
+            title_style ? *title_style : default_title;
         const std::string clean = sanitize_text(title);
         const std::string shown = truncate_to_width(clean, width - 4);
         const int shown_width = text_width(shown);

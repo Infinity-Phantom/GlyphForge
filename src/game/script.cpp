@@ -100,7 +100,7 @@ std::string value_to_string(const Value& value) {
 // ---------------------------------------------------------------------------
 
 struct Expr {
-    enum class Kind { Number, Bool, String, Variable, Unary, Binary };
+    enum class Kind { Number, Bool, String, Variable, Unary, Binary, Call };
     enum class UnaryOp { Negate, Not };
     enum class BinaryOp {
         Or,
@@ -127,6 +127,8 @@ struct Expr {
     BinaryOp binary = BinaryOp::Add;
     ExprPtr left;
     ExprPtr right;
+    std::string function;            // Call
+    std::vector<ExprPtr> arguments;  // Call
 };
 
 namespace {
@@ -257,7 +259,7 @@ std::expected<std::vector<Token>, std::string> tokenize_expression(
             }
         }
         if (ch == '(' || ch == ')' || ch == '+' || ch == '-' || ch == '*' ||
-            ch == '/' || ch == '%' || ch == '<' || ch == '>') {
+            ch == '/' || ch == '%' || ch == '<' || ch == '>' || ch == ',') {
             symbol(std::string(1, ch));
             continue;
         }
@@ -494,11 +496,52 @@ private:
                 ++index_;
                 return expr;
             }
-            auto expr = std::make_shared<Expr>();
-            expr->kind = Expr::Kind::Variable;
-            expr->variable = token.text;
-            ++index_;
-            return expr;
+            const bool is_call =
+                index_ + 1 < tokens_.size() &&
+                tokens_[index_ + 1].kind == Token::Kind::Symbol &&
+                tokens_[index_ + 1].text == "(";
+            if (!is_call) {
+                auto expr = std::make_shared<Expr>();
+                expr->kind = Expr::Kind::Variable;
+                expr->variable = token.text;
+                ++index_;
+                return expr;
+            }
+            auto call = std::make_shared<Expr>();
+            call->kind = Expr::Kind::Call;
+            call->function = token.text;
+            ++index_; // identifier
+            ++index_; // '('
+            if (match_symbol(")")) {
+                error_ = std::format("{}() needs arguments", call->function);
+                return nullptr;
+            }
+            for (;;) {
+                ExprPtr argument = parse_or();
+                if (!argument) {
+                    return nullptr;
+                }
+                call->arguments.push_back(std::move(argument));
+                if (match_symbol(",")) {
+                    continue;
+                }
+                if (!match_symbol(")")) {
+                    error_ = std::format("expected ',' or ')' at column {}",
+                                         current().column);
+                    return nullptr;
+                }
+                break;
+            }
+            if (call->function != "random") {
+                error_ = std::format("unknown function \"{}\"",
+                                     call->function);
+                return nullptr;
+            }
+            if (call->arguments.size() != 2) {
+                error_ = "random(min, max) takes exactly two arguments";
+                return nullptr;
+            }
+            return call;
         }
         if (token.kind == Token::Kind::Symbol && token.text == "(") {
             ++index_;
@@ -626,6 +669,19 @@ Value evaluate(const Expr& expr, const EvalContext& context) {
         const Value right =
             expr.right ? evaluate(*expr.right, context) : Value::number_value(0);
         return evaluate_binary(expr.binary, left, right);
+    }
+    case Expr::Kind::Call: {
+        if (expr.function == "random" && expr.arguments.size() == 2) {
+            std::int64_t minimum =
+                evaluate(*expr.arguments[0], context).as_number();
+            std::int64_t maximum =
+                evaluate(*expr.arguments[1], context).as_number();
+            if (minimum > maximum) {
+                std::swap(minimum, maximum);
+            }
+            return Value::number_value(context.random_int(minimum, maximum));
+        }
+        return Value::number_value(0);
     }
     }
     return Value::number_value(0);
@@ -757,8 +813,8 @@ namespace {
 
 bool is_player_stat(std::string_view name) {
     static constexpr std::string_view kStats[] = {
-        "hp", "max_hp", "mp", "max_mp", "atk", "def", "gold", "level", "xp",
-        "name"};
+        "hp", "max_hp", "mp", "max_mp", "atk", "def", "speed", "gold",
+        "level", "xp", "name"};
     return std::find(std::begin(kStats), std::end(kStats), name) !=
            std::end(kStats);
 }
@@ -771,9 +827,11 @@ std::string unknown_variable(const Expr& expr) {
     case Expr::Kind::Variable: {
         const std::string_view path = expr.variable;
         static constexpr std::string_view kGlobals[] = {
-            "hp",  "max_hp", "mp",   "max_mp", "atk", "def", "gold",
-            "level", "xp",   "name", "map",    "x",   "y",   "os",
-            "battle.result", "exec.exit", "fs.ok"};
+            "hp",  "max_hp", "mp",   "max_mp", "atk", "def", "speed",
+            "gold", "level", "xp",   "name", "map",    "x",   "y",   "os",
+            "battle.result", "exec.exit", "fs.ok", "skill_points",
+            "class", "party_size", "battle.rounds",
+            "battle.damage_dealt", "battle.damage_taken"};
         if (std::find(std::begin(kGlobals), std::end(kGlobals), path) !=
             std::end(kGlobals)) {
             return {};
@@ -801,6 +859,17 @@ std::string unknown_variable(const Expr& expr) {
         }
         if (expr.right) {
             return unknown_variable(*expr.right);
+        }
+        return {};
+    }
+    case Expr::Kind::Call: {
+        for (const auto& argument : expr.arguments) {
+            if (argument) {
+                if (std::string bad = unknown_variable(*argument);
+                    !bad.empty()) {
+                    return bad;
+                }
+            }
         }
         return {};
     }
@@ -1496,9 +1565,11 @@ private:
             if (!cursor.at_end()) {
                 return fail(line_number, "unexpected text after battle");
             }
-            if (!package_.find_enemy(*enemy)) {
+            if (!package_.find_enemy(*enemy) &&
+                !package_.find_encounter(*enemy)) {
                 return fail(line_number,
-                            std::format("unknown enemy \"{}\"", *enemy));
+                            std::format("unknown enemy or encounter \"{}\"",
+                                        *enemy));
             }
             instruction.op = Op::Battle;
             instruction.target = *enemy;
@@ -1623,6 +1694,125 @@ private:
                                 "write_file text")) {
                 return false;
             }
+            emit(std::move(instruction));
+            return true;
+        }
+
+        if (cmd == "achievement") {
+            auto id = cursor.word();
+            if (!id) {
+                return fail(line_number, "achievement needs an id");
+            }
+            if (!cursor.at_end()) {
+                return fail(line_number, "unexpected text after achievement");
+            }
+            if (!package_.find_achievement(*id)) {
+                return fail(line_number,
+                            std::format("unknown achievement \"{}\"", *id));
+            }
+            instruction.op = Op::Achievement;
+            instruction.target = *id;
+            emit(std::move(instruction));
+            return true;
+        }
+        if (cmd == "set_class") {
+            auto id = cursor.word();
+            if (!id) {
+                return fail(line_number, "set_class needs a class id");
+            }
+            if (!cursor.at_end()) {
+                return fail(line_number, "unexpected text after set_class");
+            }
+            if (!package_.find_class(*id)) {
+                return fail(line_number,
+                            std::format("unknown class \"{}\"", *id));
+            }
+            instruction.op = Op::SetClass;
+            instruction.target = *id;
+            emit(std::move(instruction));
+            return true;
+        }
+        if (cmd == "learn_skill") {
+            auto id = cursor.word();
+            if (!id) {
+                return fail(line_number, "learn_skill needs a skill id");
+            }
+            if (!cursor.at_end()) {
+                return fail(line_number, "unexpected text after learn_skill");
+            }
+            if (!package_.find_skill(*id)) {
+                return fail(line_number,
+                            std::format("unknown skill \"{}\"", *id));
+            }
+            instruction.op = Op::LearnSkill;
+            instruction.target = *id;
+            emit(std::move(instruction));
+            return true;
+        }
+        if (cmd == "gain_skill_points") {
+            instruction.op = Op::GainSkillPoints;
+            if (!parse_expression_into(cursor.rest(), instruction.expression,
+                                       line_number)) {
+                return false;
+            }
+            emit(std::move(instruction));
+            return true;
+        }
+        if (cmd == "equip") {
+            auto id = cursor.word();
+            if (!id) {
+                return fail(line_number, "equip needs an item id");
+            }
+            if (!cursor.at_end()) {
+                return fail(line_number, "unexpected text after equip");
+            }
+            const ItemDef* item = package_.find_item(*id);
+            if (!item) {
+                return fail(line_number,
+                            std::format("unknown item \"{}\"", *id));
+            }
+            if (!item->is_equipment()) {
+                return fail(line_number,
+                            std::format("item \"{}\" is not equipment", *id));
+            }
+            instruction.op = Op::Equip;
+            instruction.target = *id;
+            emit(std::move(instruction));
+            return true;
+        }
+        if (cmd == "unequip") {
+            auto slot = cursor.word();
+            if (!slot) {
+                return fail(line_number,
+                            "unequip needs weapon, armor or accessory");
+            }
+            if (!cursor.at_end()) {
+                return fail(line_number, "unexpected text after unequip");
+            }
+            if (!parse_equip_slot(*slot)) {
+                return fail(line_number,
+                            "unequip slot must be weapon, armor or accessory");
+            }
+            instruction.op = Op::Unequip;
+            instruction.target = *slot;
+            emit(std::move(instruction));
+            return true;
+        }
+        if (cmd == "join" || cmd == "leave") {
+            auto id = cursor.word();
+            if (!id) {
+                return fail(line_number, cmd + " needs an actor id");
+            }
+            if (!cursor.at_end()) {
+                return fail(line_number,
+                            "unexpected text after " + cmd);
+            }
+            if (!package_.find_actor(*id)) {
+                return fail(line_number,
+                            std::format("unknown actor \"{}\"", *id));
+            }
+            instruction.op = (cmd == "join") ? Op::Join : Op::Leave;
+            instruction.target = *id;
             emit(std::move(instruction));
             return true;
         }

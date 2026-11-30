@@ -1,20 +1,18 @@
-// GlyphForge - Canvas and key-event unit tests.
+// GlyphForge - Canvas unit tests (monochrome styles and truecolor overrides).
 #include "framework.hpp"
 
 #include "core/utf8.hpp"
 #include "ui/canvas.hpp"
-#include "ui/terminal.hpp"
 
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
 namespace {
 
 using gf::Canvas;
-using gf::Key;
-using gf::KeyEvent;
 using gf::Style;
-using gf::Theme;
 
 // Returns `unit` repeated `count` times (small helper for border expectations).
 std::string copied(std::string_view unit, int count) {
@@ -24,6 +22,14 @@ std::string copied(std::string_view unit, int count) {
         out += unit;
     }
     return out;
+}
+
+void check_rgb(std::string_view text, int r, int g, int b) {
+    const std::optional<gf::Rgb> parsed = gf::parse_rgb(text);
+    GF_CHECK(parsed.has_value());
+    GF_CHECK_EQ(static_cast<int>(parsed->r), r);
+    GF_CHECK_EQ(static_cast<int>(parsed->g), g);
+    GF_CHECK_EQ(static_cast<int>(parsed->b), b);
 }
 
 } // namespace
@@ -368,37 +374,142 @@ GF_TEST(canvas_combining_marks) {
     GF_CHECK_EQ(canvas.to_plain(), std::string("e\u0301x\n"));
 }
 
-GF_TEST(key_event_helpers) {
-    const KeyEvent letter = KeyEvent::character(U'A');
-    GF_CHECK(letter.key == Key::Char);
-    GF_CHECK(letter.ch == U'A');
-    GF_CHECK(letter.is(U'a'));
-    GF_CHECK(letter.is(U'A'));
-    GF_CHECK(!letter.is(U'b'));
-
-    const KeyEvent digit = KeyEvent::character(U'7');
-    GF_CHECK(digit.is(U'7'));
-    GF_CHECK(!digit.is(U'0'));
-
-    const KeyEvent enter = KeyEvent::special(Key::Enter);
-    GF_CHECK(enter.key == Key::Enter);
-    GF_CHECK(enter.ch == 0);
-    GF_CHECK(!enter.is(U'\r'));
+GF_TEST(rgb_parse_short_hex) {
+    check_rgb("#fff", 255, 255, 255);
+    check_rgb("#000", 0, 0, 0);
+    check_rgb("#f80", 255, 136, 0);
+    check_rgb("#123", 17, 34, 51);
+    check_rgb("#AbC", 170, 187, 204);
 }
 
-GF_TEST(terminal_safe_without_init) {
-    // Without a console the terminal must stay inert and destruct safely.
-    gf::Terminal terminal;
-    GF_CHECK(!terminal.active());
-    GF_CHECK_EQ(terminal.width(), 0);
-    GF_CHECK_EQ(terminal.height(), 0);
-    GF_CHECK(!terminal.consume_resize());
-    GF_CHECK(!terminal.read_key(0).has_value());
+GF_TEST(rgb_parse_long_hex_and_case) {
+    check_rgb("#ff8000", 255, 128, 0);
+    check_rgb("#FF8000", 255, 128, 0);
+    check_rgb("#E0A050", 224, 160, 80);
+    check_rgb("#aBcDeF", 171, 205, 239);
+    check_rgb("#010203", 1, 2, 3);
+}
+
+GF_TEST(rgb_parse_invalid) {
+    GF_CHECK(!gf::parse_rgb("").has_value());
+    GF_CHECK(!gf::parse_rgb("#").has_value());
+    GF_CHECK(!gf::parse_rgb("fff").has_value());
+    GF_CHECK(!gf::parse_rgb("ff8000").has_value());
+    GF_CHECK(!gf::parse_rgb("##fff").has_value());
+    GF_CHECK(!gf::parse_rgb("#ff").has_value());
+    GF_CHECK(!gf::parse_rgb("#ffff").has_value());
+    GF_CHECK(!gf::parse_rgb("#fffff").has_value());
+    GF_CHECK(!gf::parse_rgb("#fffffff").has_value());
+    GF_CHECK(!gf::parse_rgb("#ggg").has_value());
+    GF_CHECK(!gf::parse_rgb("#gg0000").has_value());
+    GF_CHECK(!gf::parse_rgb("#12345g").has_value());
+    GF_CHECK(!gf::parse_rgb("#12 34 5").has_value());
+    GF_CHECK(!gf::parse_rgb(" #fff").has_value());
+    GF_CHECK(!gf::parse_rgb("#fff ").has_value());
+}
+
+GF_TEST(rgb_to_hex_format) {
+    GF_CHECK_EQ(gf::rgb_to_hex(gf::Rgb{224, 160, 80}), std::string("#e0a050"));
+    GF_CHECK_EQ(gf::rgb_to_hex(gf::Rgb{0, 0, 0}), std::string("#000000"));
+    GF_CHECK_EQ(gf::rgb_to_hex(gf::Rgb{255, 255, 255}),
+                std::string("#ffffff"));
+    GF_CHECK_EQ(gf::rgb_to_hex(gf::Rgb{1, 2, 3}), std::string("#010203"));
+
+    // parse_rgb(rgb_to_hex(c)) round-trips every channel value.
+    for (int value = 0; value <= 255; value += 17) {
+        const gf::Rgb color{static_cast<std::uint8_t>(value),
+                            static_cast<std::uint8_t>(255 - value),
+                            static_cast<std::uint8_t>((value * 3) % 256)};
+        const std::optional<gf::Rgb> round_tripped =
+            gf::parse_rgb(gf::rgb_to_hex(color));
+        GF_CHECK(round_tripped.has_value());
+        GF_CHECK(*round_tripped == color);
+    }
+}
+
+GF_TEST(style_equality_includes_colors) {
+    const Style plain;
+    GF_CHECK(plain == Style{});
+    GF_CHECK(!plain.fg.has_value());
+    GF_CHECK(!plain.bg.has_value());
+
+    Style red_fg;
+    red_fg.fg = gf::Rgb{255, 0, 0};
+    GF_CHECK(red_fg != plain);
+    GF_CHECK(red_fg == red_fg);
+
+    Style same_red;
+    same_red.fg = gf::Rgb{255, 0, 0};
+    GF_CHECK(red_fg == same_red);
+
+    same_red.bg = gf::Rgb{0, 0, 128};
+    GF_CHECK(red_fg != same_red);
+
+    Style red_bg;
+    red_bg.bg = gf::Rgb{255, 0, 0};
+    GF_CHECK(red_bg != red_fg);
+    GF_CHECK(red_bg != plain);
+
+    // Emphasis and ink role still participate in equality.
+    Style emphasised = same_red;
+    emphasised.bold = true;
+    GF_CHECK(emphasised != same_red);
+    Style inverse = same_red;
+    inverse.ink = false;
+    GF_CHECK(inverse != same_red);
+}
+
+GF_TEST(canvas_explicit_colors) {
+    Style red; // explicit foreground only
+    red.fg = gf::Rgb{255, 0, 0};
+    Style blue_panel;
+    blue_panel.fg = gf::Rgb{255, 255, 255};
+    blue_panel.bg = gf::Rgb{0, 0, 128};
 
     Canvas canvas(4, 2);
-    terminal.present(canvas, Theme::Dark); // no-op while inactive
-    terminal.invalidate();
-    terminal.shutdown();
-    terminal.shutdown(); // idempotent
-    GF_CHECK(!terminal.active());
+    canvas.put(0, 0, "R", red);
+    GF_CHECK(canvas.cell(0, 0).style == red);
+    GF_CHECK(canvas.cell(0, 0).style.fg.has_value());
+    GF_CHECK_EQ(static_cast<int>(canvas.cell(0, 0).style.fg->r), 255);
+    GF_CHECK(!canvas.cell(0, 0).style.bg.has_value());
+    GF_CHECK(canvas.cell(1, 0).style == Style{}); // untouched cell
+
+    canvas.text(1, 0, "hi", blue_panel);
+    GF_CHECK(canvas.cell(1, 0).style == blue_panel);
+    GF_CHECK(canvas.cell(2, 0).style == blue_panel);
+
+    canvas.fill(0, 1, 4, 1, blue_panel);
+    for (int x = 0; x < 4; ++x) {
+        GF_CHECK(canvas.cell(x, 1).style == blue_panel);
+    }
+
+    // clear() applies the full style, including explicit colours.
+    canvas.clear(red);
+    GF_CHECK(canvas.cell(3, 1).style == red);
+
+    // A cell without explicit colours is not equal to a coloured one.
+    Canvas mixed(2, 1);
+    mixed.put(0, 0, "a", red);
+    mixed.put(1, 0, "b");
+    GF_CHECK(mixed.cell(0, 0).style != mixed.cell(1, 0).style);
+}
+
+GF_TEST(canvas_box_title_color_inverse) {
+    Style border;
+    border.fg = gf::Rgb{255, 208, 96};
+    border.bg = gf::Rgb{0, 0, 0};
+
+    Canvas canvas(8, 3);
+    canvas.box(0, 0, 8, 3, border, "T");
+    GF_CHECK(canvas.cell(2, 0).style.ink == !border.ink);
+    // The default title style swaps the explicit colour channels.
+    GF_CHECK(canvas.cell(2, 0).style.fg == border.bg);
+    GF_CHECK(canvas.cell(2, 0).style.bg == border.fg);
+
+    // Explicit title styles win untouched.
+    Style title_style;
+    title_style.fg = gf::Rgb{1, 2, 3};
+    Canvas explicit_canvas(8, 3);
+    explicit_canvas.box(0, 0, 8, 3, border, "T", false, &title_style);
+    GF_CHECK(explicit_canvas.cell(2, 0).style == title_style);
 }

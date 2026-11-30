@@ -4,14 +4,15 @@
   "name": "Sunken Ruins",
   "music": "ruins",
   "legend": {
-    "#": { "glyph": "█", "solid": true, "name": "Ruined wall" },
-    ".": { "glyph": "·", "solid": false, "name": "Dust and rubble" },
-    "=": { "glyph": "=", "solid": false, "name": "Processional way" },
-    "P": { "glyph": "│", "solid": true, "name": "Broken pillar" }
+    "#": { "glyph": "█", "solid": true, "name": "Ruined wall", "fg": "#6a5a4a", "bg": "#141010" },
+    ".": { "glyph": "·", "solid": false, "name": "Dust and rubble", "fg": "#8a7a60", "bg": "#161210" },
+    "=": { "glyph": "=", "solid": false, "name": "Processional way", "fg": "#d0b080", "bg": "#1c160e" },
+    "P": { "glyph": "│", "solid": true, "name": "Broken pillar", "fg": "#a09070", "bg": "#181410" },
+    "*": { "glyph": "✽", "solid": false, "name": "Ember moss", "fg": "#ffb060", "bg": "#1c1410" }
   },
   "tiles": [
     "#####################",
-    "#...................#",
+    "#....*..............#",
     "#..P...........P....#",
     "#.........=.........#",
     "#..P......=......P..#",

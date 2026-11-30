@@ -1,16 +1,26 @@
-# Walk from the village start to the Oracle and trigger the exec demo.
+# Oracle exec demo (Emberfall, village start).
+# With --trust the exec permission is granted: exec.exit is 0 and the Oracle's
+# script takes the success branch. Without --trust (sandboxed) exec.exit is -1,
+# the panel reports the blocked command and the script takes its fallback branch.
+# Either way the session ends in the explore state on the village map.
+#
+# 1-2: New Game -> class select -> Warrior
+confirm
+confirm
+# 3-6: intro narration (four lines, then the script ends)
 confirm
 confirm
 confirm
 confirm
+# 7-11: walk from (12,9) to (8,9) and face the Oracle at (8,8)
 left
 left
 left
 left
 up
+# 12-16: greeting, second line, the command panel, the verdict, then finish
 confirm
 confirm
 confirm
 confirm
-# dismiss the panel, read the verdict, and finish the script
 confirm

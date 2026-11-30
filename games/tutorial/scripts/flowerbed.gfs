@@ -1,7 +1,12 @@
 # scripts/flowerbed.gfs
-# A one-time "enter" trigger: the map trigger has "once": true, so the potion
+# A one-time "enter" trigger: the map trigger has "once": true, so the sun hat
 # can only be picked up a single time.
+#
+# 1.1: picking it up also equips it (the "equip" command) and unlocks the
+# Flower Picker achievement, a child of First Steps.
 
-say "Among the flowers you find a stoppered potion."
-give potion 1
-notify "Found: Potion x1"
+say "Among the flowers you find a broad straw hat."
+give sun_hat 1
+equip sun_hat
+achievement flower_picker
+notify "Found and equipped: Sun Hat x1"

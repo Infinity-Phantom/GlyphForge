@@ -4,16 +4,17 @@
   "name": "Ember Village",
   "music": "village",
   "legend": {
-    "#": { "glyph": "█", "solid": true, "name": "Stone wall" },
-    ".": { "glyph": "·", "solid": false, "name": "Packed earth" },
-    "=": { "glyph": "=", "solid": false, "name": "Village path" },
-    "T": { "glyph": "▓", "solid": true, "name": "Old pine" }
+    "#": { "glyph": "█", "solid": true, "name": "Stone wall", "fg": "#6a5a4a", "bg": "#181410" },
+    ".": { "glyph": "·", "solid": false, "name": "Packed earth", "fg": "#6a6050", "bg": "#141210" },
+    "=": { "glyph": "=", "solid": false, "name": "Village path", "fg": "#c0a070", "bg": "#1c1810" },
+    "T": { "glyph": "▓", "solid": true, "name": "Old pine", "fg": "#3a5a3a", "bg": "#0e140e" },
+    "W": { "glyph": "≈", "solid": false, "name": "Well", "fg": "#a0c0d0", "bg": "#101820" }
   },
   "tiles": [
     "############=############",
     "#...........=...........#",
     "#..T........=........T..#",
-    "#...........=...........#",
+    "#....W......=...........#",
     "#......=========........#",
     "#....===============....#",
     "#...........=...........#",
@@ -26,11 +27,11 @@
   ],
   "exits": [],
   "npcs": [
-    { "id": "elder", "name": "Elder Maeve", "glyph": "E", "x": 10, "y": 5, "facing": "down", "script": "scripts/elder.gfs" },
-    { "id": "merchant", "name": "Merchant Dell", "glyph": "M", "x": 15, "y": 5, "facing": "down", "script": "scripts/merchant.gfs" },
-    { "id": "guard", "name": "Gate Guard", "glyph": "G", "x": 11, "y": 2, "facing": "down", "script": "scripts/guard.gfs" },
-    { "id": "oracle", "name": "The Oracle", "glyph": "O", "x": 8, "y": 8, "facing": "down", "script": "scripts/oracle.gfs" },
-    { "id": "rowan", "name": "Villager Rowan", "glyph": "R", "x": 14, "y": 9, "facing": "down", "script": "scripts/rowan.gfs" }
+    { "id": "elder", "name": "Elder Maeve", "glyph": "E", "color": "#ffd060", "x": 10, "y": 5, "facing": "down", "script": "scripts/elder.gfs" },
+    { "id": "merchant", "name": "Merchant Dell", "glyph": "M", "color": "#80d0ff", "x": 15, "y": 5, "facing": "down", "script": "scripts/merchant.gfs" },
+    { "id": "guard", "name": "Gate Guard", "glyph": "G", "color": "#c0c0c0", "x": 11, "y": 2, "facing": "down", "script": "scripts/guard.gfs" },
+    { "id": "oracle", "name": "The Oracle", "glyph": "O", "color": "#c080ff", "x": 8, "y": 8, "facing": "down", "script": "scripts/oracle.gfs" },
+    { "id": "rowan", "name": "Villager Rowan", "glyph": "R", "color": "#a0ffa0", "x": 14, "y": 9, "facing": "down", "script": "scripts/rowan.gfs" }
   ],
   "triggers": [
     { "id": "north_gate", "x": 12, "y": 0, "mode": "enter", "once": false, "script": "scripts/gate_pass.gfs" }

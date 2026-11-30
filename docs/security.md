@@ -1,11 +1,12 @@
-# Security, dangerous permissions and threat model
+# Security, dangerous permissions and threat model (GlyphForge 1.1)
 
-GlyphForge scenarios are normally pure data: JSON maps and an interpreted
-script language. They cannot read memory, link native code, or touch the network
-on their own.
-
-There is one deliberate exception, and it is the most important thing on this
-page:
+GlyphForge scenarios are normally pure data: JSON maps, JSON content tables and
+an interpreted script language. They cannot read memory, link native code, or
+touch the network on their own. GlyphForge 1.1 adds tactical battles, classes,
+skills, achievements, colours, mouse input, an in-app editor and a packaging
+installer — none of which adds a new dangerous capability to a scenario. The one
+deliberate exception is unchanged from 1.0 and is the most important thing on
+this page:
 
 > **A scenario may request permission to run arbitrary shell commands and to
 > read/write files with the player's user privileges. If the player allows it,
@@ -35,8 +36,12 @@ granted. `files: "write"` implies read access. `exec` is a separate switch: a
 scenario can request exec without file access, file access without exec, or
 both.
 
-Everything else — `warp`, `battle`, `give`, `set`, `say` and so on — can only
-affect the running game session and its save files.
+Everything else — `warp`, `battle`, `give`, `set`, `say`, classes, skills,
+achievements, palette colours, AI rules and so on — can only affect the running
+game session, its save files and the per-scenario profile. Scenario colours and
+title art cannot emit terminal control sequences (see §6.1). In 1.1 the battle
+AI's `when` expressions and the `random(min, max)` function are evaluated by the
+engine's own small parsers, not by a shell or a general evaluator.
 
 ## 2. The permission lifecycle
 
@@ -64,10 +69,8 @@ given, the engine shows a consent screen before the title screen. It displays:
 
 * the scenario title and `author` field (both self-reported by the scenario);
 * the source `.zip` file name;
-* the requested permissions, from the manifest:
-  * `Run system commands (exec)`
-  * `Read files (read_file)`
-  * `Read and write files (read_file, write_file)`
+* the requested permissions, from the manifest;
+
 * this warning, verbatim:
 
 ```text
@@ -89,19 +92,40 @@ Deny dangerous actions and play sandboxed (recommended)
 * The decision is **per session**. It is not remembered for the next run and
   there is no "always trust this author" option.
 
-### 2.3 CLI overrides
+The same consent screen is used for a Studio playtest (`F5`) and for any other
+interactive launch of a dangerous package.
+
+### 2.3 CLI modes and overrides
 
 | Flag | Effect |
 | --- | --- |
 | `--trust` | Grant every permission the manifest declares, without asking. |
 | `--deny-dangerous` | Deny all dangerous actions without asking. |
 | neither | If the package is dangerous: show the consent screen (interactive). |
+| `--saves DIR` | Move saves/config/profiles out of the working directory (isolation option). |
+| `--lang en\|zh\|ja` | UI language only; no effect on trust. |
+| `--theme dark\|light` | Theme only. |
+
+How each **mode** treats dangerous content:
+
+| Mode | Runs scenario scripts? | Trust behaviour |
+| --- | --- | --- |
+| `--check <zip>` | No — loads the package and compiles scripts only | Nothing to trust; dangerous commands are never executed |
+| `--pack <dir> [--out]` | No — builds the ZIP in memory, then loads+compiles it to validate | Nothing to trust; never executes content or `exec` |
+| `--build-installer ...` | No — assembles a setup executable from a dist directory | Offline; never runs payloads or scenario content |
+| `--studio` | No — editing/painting/scripting only | Playtest (`F5`) launches the normal session, which shows the consent screen or honours `--trust`/`--deny-dangerous` |
+| `--replay FILE` | **Yes** — a full headless session replays actions | Dangerous actions are denied unless `--trust` is passed |
+| interactive game | Yes | Consent screen, `--trust`, or `--deny-dangerous` |
 
 In `--replay` mode there is no terminal and no consent screen. Trust is granted
 only if `--trust` is passed; otherwise every dangerous action is denied. This is
 intentional so QA replays never execute arbitrary commands by accident. It also
 means a `--replay` run of a scenario that needs `exec` must pass `--trust`
-explicitly.
+explicitly. Verified against the danger demo package: without `--trust`,
+`exec.exit` stays `-1`, the Command Output panel reports
+`blocked by scenario permissions`, `read_file`/`write_file` set `fs.ok = false`
+and write nothing; with `--trust`, `exec.exit` is the real exit code and the
+file operations succeed.
 
 `--trust` is a loaded gun on the command line: only use it on scenarios you have
 inspected or written.
@@ -119,8 +143,8 @@ Exact semantics:
 
 * The command string is passed **verbatim to the platform shell**. There is no
   quoting, escaping or argument splitting by the engine. Shell metacharacters
-  (`&`, `|`, `>`, `;`, `$()`, `%VAR%`, ...) behave exactly as they do in a
-  normal `cmd.exe` / `sh` command.
+  (`&`, `|`, `>`, `;`, `$()`, `%VAR%`, ...) behave exactly as in a normal
+  `cmd.exe` / `sh` command.
 * The child inherits the engine's **working directory** — the directory you
   launched `glyphforge` from, not the scenario ZIP's location.
 * The child inherits the **environment** (PATH, HOME/USERPROFILE, etc.). Nothing
@@ -145,17 +169,17 @@ Exact semantics:
 | Timed-out exec | process tree killed; `exec.exit = -1`; the captured text gets a timeout note |
 
 After the command finishes (or is blocked/killed), the engine opens a
-scrollable **COMMAND OUTPUT** panel:
+scrollable **Command Output** panel:
 
 ```text
- ┌  COMMAND OUTPUT  ────────────────────────────────────────────┐
- │  $ echo Hello from Emberfall!                                │
- │  exit code 0                                                 │
- │                                                              │
- │  Hello from Emberfall!                                       │
- │                                                              │
- │ Up/Down scroll   Enter close   [1/1]                         │
- └──────────────────────────────────────────────────────────────┘
+┌  COMMAND OUTPUT  ────────────────────────────────────────────┐
+│  $ echo Hello from Emberfall!                                │
+│  exit code 0                                                 │
+│                                                              │
+│  Hello from Emberfall!                                       │
+│                                                              │
+│ Up/Down scroll   Enter close   [1/1]                         │
+└──────────────────────────────────────────────────────────────┘
 ```
 
 Up/Down scroll one line, PageUp/PageDown scroll eight, Enter (or Esc) closes.
@@ -224,8 +248,8 @@ write_file "<template-path>" "<template-content>"
   `write_file blocked by permissions.`
 
 Overwriting files under the user account (including the engine's own saves,
-config or unrelated documents) is possible. A scenario that writes files should
-say so loudly and use narrow, purposeful paths.
+config, profiles or unrelated documents) is possible. A scenario that writes
+files should say so loudly and use narrow, purposeful paths.
 
 ## 5. What happens when permission is denied
 
@@ -265,14 +289,32 @@ rest of the scenario never depends on the shell.
   rejected, depth limit. Bad content produces an error report.
 * **Script accidents**: the script language is interpreted. It can only call
   the documented commands. Compile-time reference checking (maps, scripts,
-  items, enemies, music, labels, blocks) catches most author mistakes.
+  items, enemies, skills, classes, actors, encounters, achievements, music,
+  labels, blocks) catches most author mistakes. Unknown *variable names* are
+  compile errors in 1.1.
+* **AI condition safety**: enemy AI conditions are parsed by a small dedicated
+  integer expression evaluator; malformed/unknown rules are skipped at runtime
+  (and never fall back to anything executable).
 * **Unauthorised dangerous actions**: the consent gate and `--deny-dangerous`.
   A scenario cannot grant itself permissions at runtime.
-* **Saves**: saves live under the configured saves root; loading validates the
-  game id and version.
-* **Rendering**: the engine draws monochrome characters into its own canvas; a
-  scenario's text cannot directly emit terminal control sequences (colours,
-  cursor tricks) as raw output. Only text and the two themes are rendered.
+* **Pack/editor safety**: `--pack`, `--check` and Studio validation load and
+  compile content but **do not execute** scenario scripts, `exec` commands,
+  file access or AI. Studio's playtest runs the game session with the normal
+  consent/trust rules.
+* **Saves and profiles**: saves live under the configured saves root; loading
+  validates the game id, game version (when both are present), map, position,
+  class, skills, equipment, party and item references. Profiles live under
+  `saves/profiles/<id>.json`.
+* **Rendering**: the engine draws characters into its own cell grid with fixed
+  or scenario-supplied RGB colours. Scenario text/glyphs are laid out cell by
+  cell and control characters are dropped; a scenario cannot inject raw
+  terminal escape sequences through dialogue, names, title art or palette
+  fields (colours are validated `#rgb`/`#rrggbb` values, title art is capped at
+  12 lines ×160 bytes, glyphs must be one cell wide).
+* **Installer**: the setup executable extracts an embedded ZIP with the same
+  strict reader (no absolute/`..` path escapes), installs per-user under
+  `%LOCALAPPDATA%\Programs\GlyphForge`, and never downloads anything or runs
+  the game/scenario during installation.
 
 These protections are about robustness and accidental damage. None of them is a
 security boundary around the user's account.
@@ -298,16 +340,21 @@ If permission is granted:
   that is only reachable deep in the game. Read the scripts before trusting it.
 * **The trust flags are not authenticated.** Anyone can tell you to run with
   `--trust`; that is not consent.
+* **Installer authenticity.** The setup executable is a Windows program; this
+  project does not publish code signatures, so verify downloads (hash/source)
+  like any unsigned software.
 
 `--trust` is equivalent to running the scenario with your full user privileges,
 just like running an unknown script or executable.
 
-### 6.3 Save data is not a trust boundary
+### 6.3 Save and profile data are not a trust boundary
 
-Save slots are plain JSON under `saves/<game-id>/`. Players can edit them.
-Scenarios should not treat flags or inventory contents as trustworthy inputs to
-dangerous operations (for example, do not build an `exec` command out of a flag
-value, for the same injection reason as §3.3).
+Save slots and profiles are plain JSON under `saves/`. Players can edit them.
+Scenarios should not treat flags, inventory contents, stats or achievement ids
+as trustworthy inputs to dangerous operations (for example, do not build an
+`exec` command out of a flag value, for the same injection reason as §3.3). Save
+loading validates references, but a hand-edited save can still contain arbitrary
+strings in flags and names.
 
 ## 7. Author responsibilities
 
@@ -315,10 +362,10 @@ If you ship a scenario:
 
 1. **Request the minimum.** Do not declare `exec` if the demo can be done with
    normal commands. Do not request `files: "write"` when you only read.
-2. **Prefer safe designs.** Quest flags, one-time triggers, script shops and
-   branching dialogue cover almost all gameplay needs without any dangerous
-   permission. The bundled Emberfall adventure uses exactly one `exec` for a
-   demo, and nothing else.
+2. **Prefer safe designs.** Quest flags, one-time triggers, script shops,
+   tactical battles, classes/skills and branching dialogue cover almost all
+   gameplay needs without any dangerous permission. The bundled Emberfall
+   adventure uses exactly one `exec` for a demo, and nothing else.
 3. **Degrade gracefully.** Always branch on `exec.exit`, `fs.ok`, or the
    returned value, and keep the game playable when denied.
 4. **Be loud.** Say in the manifest `description`/`credits` and in the game
@@ -333,7 +380,12 @@ If you ship a scenario:
 8. **Test the denied path.** Run your scenario with `--deny-dangerous` and make
    sure nothing breaks or soft-locks.
 9. **Test `--check` and `--replay` in CI** like the demos do; the engine
-   validates permissions declarations for you.
+   validates permissions declarations for you. Pack with `--pack` (which runs
+   the same validation without executing content).
+10. **Keep AI/palette content tame.** AI `when` expressions are not validated by
+    `--check`; a malformed rule is skipped at runtime. Palette and title-art
+    fields are validated but are still author data — do not use them to probe
+    the player's terminal beyond colours and glyphs.
 
 ## 8. Player advice
 
@@ -354,17 +406,22 @@ If you play a scenario you did not write:
    unzip -p suspicious.zip 'scripts/*.gfs' | grep -nE 'exec|read_file|write_file'
    ```
 
-   (`unzip -p` works with standard ZIP tools; on Windows, 7-Zip or the
-   Python `zipfile` module can do the same.)
+   (`unzip -p` works with standard ZIP tools; on Windows, 7-Zip can do the
+   same. The built-in `--check` does schema validation but does not tell you
+   whether a scenario *uses* its declared permissions.)
 4. **Use `--deny-dangerous`** for unknown packages, especially in bulk/QA
    contexts. Use `--replay` without `--trust` to audit a scenario headlessly.
 5. **Isolate when you must allow it.** Run the engine in a VM, container,
    throwaway user account or Windows Sandbox if you have to grant trust to
-   something you do not fully understand. Use `--saves DIR` to keep saves away
-   from a personal directory.
+   something you do not fully understand. Use `--saves DIR` to keep saves and
+   profiles away from a personal directory.
 6. **Do not trust the author field.** It is a string the scenario supplies.
 7. **Remember the flags are session-scoped.** You are not permanently trusting
    the scenario; you are trusting it until you quit the game.
+8. **Installer:** the shipped setup runs as a normal per-user program and only
+   extracts files/creates shortcuts/registry entries. If you received a setup
+   executable from an untrusted source, treat it like any other unsigned
+   installer.
 
 ## 9. Summary card
 
@@ -377,5 +434,7 @@ If you play a scenario you did not write:
 | What are the limits? | 30 s timeout, 64 KiB captured output, 256 KiB per file read. These bound the engine, not the process's real power. |
 | Can a scenario read my files? | Not unless you grant `files` read/write **and** allow dangerous actions. Then yes, anywhere you can. |
 | Can it phone home? | Only via an allowed `exec` command; the engine itself has no network code. |
+| Does `--check`/`--pack`/Studio validation execute anything? | No. They load, validate and compile; `--pack` also writes the ZIP. Studio playtest runs the game and asks for consent. |
+| Does the installer execute content? | No. It extracts the payload, creates shortcuts and an uninstall entry; it does not run the game or scenarios. |
 | What should I do with unknown scenarios? | Deny (default) or don't run them; inspect the ZIP if curious. |
 | What should authors do? | Ask for the least, degrade gracefully, document, and never interpolate untrusted text into shell/paths. |

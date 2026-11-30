@@ -89,6 +89,8 @@ std::optional<KeyEvent> translate_key_event(const KEY_EVENT_RECORD& key) {
         return KeyEvent::special(Key::Backspace);
     case VK_DELETE:
         return KeyEvent::special(Key::Delete);
+    case VK_INSERT:
+        return KeyEvent::special(Key::Insert);
     case VK_F1:
         return KeyEvent::special(Key::F1);
     case VK_F2:
@@ -121,6 +123,74 @@ std::optional<KeyEvent> translate_key_event(const KEY_EVENT_RECORD& key) {
         return KeyEvent::character(static_cast<char32_t>(ch));
     }
     return std::nullopt;
+}
+
+// Translates one console MOUSE_EVENT_RECORD into a MouseEvent. `previous_buttons`
+// tracks the console button bitmask so press/release transitions can be
+// classified; `window_left`/`window_top` convert buffer cell coordinates into
+// 0-based window-relative cells. Returns nullopt for events MouseEvent cannot
+// represent (horizontal wheel, unmapped buttons).
+std::optional<MouseEvent> translate_mouse_event(const MOUSE_EVENT_RECORD& mouse,
+                                                DWORD& previous_buttons,
+                                                int window_left,
+                                                int window_top) {
+    MouseEvent event;
+    event.x = static_cast<int>(mouse.dwMousePosition.X) - window_left;
+    event.y = static_cast<int>(mouse.dwMousePosition.Y) - window_top;
+
+    const DWORD flags = mouse.dwEventFlags;
+    if ((flags & MOUSE_MOVED) != 0) {
+        // Pointer motion: reported as hover/drag motion that never carries a
+        // press transition (so hover highlight does not also fire a click).
+        // A held button is still reported to allow drag detection.
+        event.moved = true;
+        const DWORD held = mouse.dwButtonState;
+        if ((held & FROM_LEFT_1ST_BUTTON_PRESSED) != 0) {
+            event.button = MouseButton::Left;
+        } else if ((held & FROM_LEFT_2ND_BUTTON_PRESSED) != 0) {
+            event.button = MouseButton::Middle;
+        } else if ((held & RIGHTMOST_BUTTON_PRESSED) != 0) {
+            event.button = MouseButton::Right;
+        }
+        return event;
+    }
+    if ((flags & MOUSE_WHEELED) != 0) {
+        const short delta = static_cast<short>(HIWORD(mouse.dwButtonState));
+        if (delta > 0) {
+            event.button = MouseButton::WheelUp;
+        } else if (delta < 0) {
+            event.button = MouseButton::WheelDown;
+        } else {
+            return std::nullopt;
+        }
+        event.pressed = true; // a wheel notch is a discrete action
+        return event;
+    }
+    if ((flags & MOUSE_HWHEELED) != 0) {
+        return std::nullopt; // no horizontal wheel in MouseEvent
+    }
+
+    // Press/release (and double-click, which is a press with a flag): find the
+    // button whose state changed since the previous event.
+    const DWORD current = mouse.dwButtonState;
+    const DWORD changed = current ^ previous_buttons;
+    previous_buttons = current;
+    if (changed == 0) {
+        return std::nullopt;
+    }
+    if ((changed & FROM_LEFT_1ST_BUTTON_PRESSED) != 0) {
+        event.button = MouseButton::Left;
+        event.pressed = (current & FROM_LEFT_1ST_BUTTON_PRESSED) != 0;
+    } else if ((changed & FROM_LEFT_2ND_BUTTON_PRESSED) != 0) {
+        event.button = MouseButton::Middle;
+        event.pressed = (current & FROM_LEFT_2ND_BUTTON_PRESSED) != 0;
+    } else if ((changed & RIGHTMOST_BUTTON_PRESSED) != 0) {
+        event.button = MouseButton::Right;
+        event.pressed = (current & RIGHTMOST_BUTTON_PRESSED) != 0;
+    } else {
+        return std::nullopt;
+    }
+    return event;
 }
 
 #else // POSIX
@@ -167,7 +237,7 @@ KeyEvent map_csi_sequence(const std::string& params, char final) {
         case 7:
             return KeyEvent::special(Key::Home);
         case 2:
-            return KeyEvent::special(Key::None); // Insert (unmapped)
+            return KeyEvent::special(Key::Insert);
         case 3:
             return KeyEvent::special(Key::Delete);
         case 4:
@@ -225,6 +295,27 @@ bool cell_equal(const Cell& left, const Cell& right) {
            left.continuation == right.continuation;
 }
 
+// Parses a non-negative decimal integer at `position`, advancing it. Refuses
+// absurdly large values so malformed sequences cannot overflow.
+bool parse_sgr_number(std::string_view text, std::size_t& position,
+                      int& value) {
+    const std::size_t start = position;
+    int number = 0;
+    while (position < text.size() && text[position] >= '0' &&
+           text[position] <= '9') {
+        number = number * 10 + (text[position] - '0');
+        if (number > 1'000'000) {
+            return false;
+        }
+        ++position;
+    }
+    if (position == start) {
+        return false;
+    }
+    value = number;
+    return true;
+}
+
 } // namespace
 
 KeyEvent KeyEvent::special(Key key) {
@@ -248,14 +339,111 @@ bool KeyEvent::is(char32_t wanted) const {
     return fold(ch) == fold(wanted);
 }
 
+InputEvent InputEvent::from_key(KeyEvent event) {
+    InputEvent input;
+    input.kind = Kind::Key;
+    input.key = event;
+    return input;
+}
+
+InputEvent InputEvent::from_mouse(MouseEvent event) {
+    InputEvent input;
+    input.kind = Kind::Mouse;
+    input.mouse = event;
+    return input;
+}
+
+std::optional<MouseEvent> parse_sgr_mouse(std::string_view sequence) {
+    // ESC [ < b ; x ; y (M|m) with 1-based coordinates.
+    if (sequence.size() < 9) {
+        return std::nullopt;
+    }
+    if (sequence[0] != '\x1b' || sequence[1] != '[' || sequence[2] != '<') {
+        return std::nullopt;
+    }
+    const char final_char = sequence.back();
+    if (final_char != 'M' && final_char != 'm') {
+        return std::nullopt;
+    }
+    const std::string_view body = sequence.substr(3, sequence.size() - 4);
+    std::size_t position = 0;
+    int code = 0;
+    int x = 0;
+    int y = 0;
+    if (!parse_sgr_number(body, position, code)) {
+        return std::nullopt;
+    }
+    if (position >= body.size() || body[position] != ';') {
+        return std::nullopt;
+    }
+    ++position;
+    if (!parse_sgr_number(body, position, x)) {
+        return std::nullopt;
+    }
+    if (position >= body.size() || body[position] != ';') {
+        return std::nullopt;
+    }
+    ++position;
+    if (!parse_sgr_number(body, position, y)) {
+        return std::nullopt;
+    }
+    if (position != body.size()) {
+        return std::nullopt;
+    }
+    // SGR coordinates are 1-based terminal cells; MouseEvent is 0-based.
+    if (x < 1 || y < 1) {
+        return std::nullopt;
+    }
+
+    MouseEvent event;
+    event.x = x - 1;
+    event.y = y - 1;
+    const bool motion = (code & 32) != 0; // bit 5: pointer motion
+    const bool wheel = (code & 64) != 0;  // bit 6: wheel
+    const int low = code & 3;
+    if (wheel) {
+        if (low == 0) {
+            event.button = MouseButton::WheelUp;
+        } else if (low == 1) {
+            event.button = MouseButton::WheelDown;
+        } else {
+            return std::nullopt;
+        }
+        event.pressed = true; // a wheel notch is a discrete action
+        return event;
+    }
+    if (low == 0) {
+        event.button = MouseButton::Left;
+    } else if (low == 1) {
+        event.button = MouseButton::Middle;
+    } else if (low == 2) {
+        event.button = MouseButton::Right;
+    } else if (!motion) {
+        return std::nullopt; // button 3 without motion is not an SGR report
+    }
+    // Modifier bits (2/3/4) are ignored: MouseEvent has no modifier fields.
+    if (motion) {
+        event.moved = true;
+        // Motion never reports a press transition, so hover/click consumers do
+        // not treat every drag step as a click. The held button (if any) is
+        // still reported so drag gestures can be recognised.
+        event.pressed = false;
+    } else if (final_char == 'm') {
+        event.pressed = false; // release
+    } else {
+        event.pressed = true; // press
+    }
+    return event;
+}
+
 struct Terminal::Impl {
     bool active = false;
     int width = 0;
     int height = 0;
     bool resize_pending = false;
-    std::deque<KeyEvent> pending;
+    std::deque<InputEvent> pending;
 
-    // Previous frame cache for diff rendering.
+    // Previous frame cache for diff rendering (full Style including RGB).
     std::vector<Cell> prev_cells;
     int prev_width = 0;
     int prev_height = 0;
@@ -264,6 +452,10 @@ struct Terminal::Impl {
 
     void flush(std::string_view utf8_bytes);
     bool refresh_size();
+    // Builds the escape-sequence output for a frame and updates the diff cache.
+    // Returns an empty string when nothing changed. Split from render() so the
+    // serialisation can be exercised by headless harnesses.
+    std::string render_frame(const Canvas& canvas, Theme theme);
     void render(const Canvas& canvas, Theme theme);
 
 #ifdef _WIN32
@@ -276,6 +468,9 @@ struct Terminal::Impl {
     UINT saved_in_cp = 0;
     UINT saved_out_cp = 0;
     bool have_cp = false;
+    int window_left = 0;
+    int window_top = 0;
+    DWORD mouse_buttons = 0;
 
     void restore_console();
 #else
@@ -285,7 +480,7 @@ struct Terminal::Impl {
     bool have_winch = false;
     std::string inbuf;
 
-    std::optional<KeyEvent> parse_buffered();
+    std::optional<InputEvent> parse_buffered();
 #endif
 };
 
@@ -335,6 +530,8 @@ bool Terminal::Impl::refresh_size() {
     if (!GetConsoleScreenBufferInfo(out, &info)) {
         return false;
     }
+    window_left = static_cast<int>(info.srWindow.Left);
+    window_top = static_cast<int>(info.srWindow.Top);
     const int new_width =
         static_cast<int>(info.srWindow.Right - info.srWindow.Left) + 1;
     const int new_height =
@@ -390,7 +587,7 @@ bool Terminal::Impl::refresh_size() {
     return true;
 }
 
-std::optional<KeyEvent> Terminal::Impl::parse_buffered() {
+std::optional<InputEvent> Terminal::Impl::parse_buffered() {
     if (inbuf.empty()) {
         return std::nullopt;
     }
@@ -405,21 +602,34 @@ std::optional<KeyEvent> Terminal::Impl::parse_buffered() {
         const char second = inbuf[1];
         if (second == '[') {
             std::size_t end = 2;
-            while (end < inbuf.size() && !(byte(end) >= 0x40 && byte(end) <= 0x7E)) {
+            while (end < inbuf.size() &&
+                   !(byte(end) >= 0x40 && byte(end) <= 0x7E)) {
                 ++end;
             }
             if (end >= inbuf.size()) {
-                if (inbuf.size() > 16) {
+                if (inbuf.size() > 32) {
                     // Malformed sequence; drop the ESC and report Escape.
                     inbuf.erase(0, 1);
-                    return KeyEvent::special(Key::Escape);
+                    return InputEvent::from_key(KeyEvent::special(Key::Escape));
                 }
                 return std::nullopt;
             }
             const std::string params = inbuf.substr(2, end - 2);
             const char final_char = inbuf[end];
+            // SGR mouse report: ESC [ < b ; x ; y (M|m).
+            if (!params.empty() && params.front() == '<' &&
+                (final_char == 'M' || final_char == 'm')) {
+                const std::string sequence = inbuf.substr(0, end + 1);
+                inbuf.erase(0, end + 1);
+                if (const std::optional<MouseEvent> mouse =
+                        parse_sgr_mouse(sequence)) {
+                    return InputEvent::from_mouse(*mouse);
+                }
+                return InputEvent::from_key(KeyEvent::special(Key::None));
+            }
             inbuf.erase(0, end + 1);
-            return map_csi_sequence(params, final_char);
+            return InputEvent::from_key(
+                map_csi_sequence(params, final_char));
         }
         if (second == 'O') {
             if (inbuf.size() < 3) {
@@ -429,51 +639,52 @@ std::optional<KeyEvent> Terminal::Impl::parse_buffered() {
             inbuf.erase(0, 3);
             switch (final_char) {
             case 'P':
-                return KeyEvent::special(Key::F1);
+                return InputEvent::from_key(KeyEvent::special(Key::F1));
             case 'Q':
-                return KeyEvent::special(Key::F2);
+                return InputEvent::from_key(KeyEvent::special(Key::F2));
             case 'R':
-                return KeyEvent::special(Key::F3);
+                return InputEvent::from_key(KeyEvent::special(Key::F3));
             case 'S':
-                return KeyEvent::special(Key::F4);
+                return InputEvent::from_key(KeyEvent::special(Key::F4));
             case 'A':
-                return KeyEvent::special(Key::Up);
+                return InputEvent::from_key(KeyEvent::special(Key::Up));
             case 'B':
-                return KeyEvent::special(Key::Down);
+                return InputEvent::from_key(KeyEvent::special(Key::Down));
             case 'C':
-                return KeyEvent::special(Key::Right);
+                return InputEvent::from_key(KeyEvent::special(Key::Right));
             case 'D':
-                return KeyEvent::special(Key::Left);
+                return InputEvent::from_key(KeyEvent::special(Key::Left));
             case 'H':
-                return KeyEvent::special(Key::Home);
+                return InputEvent::from_key(KeyEvent::special(Key::Home));
             case 'F':
-                return KeyEvent::special(Key::End);
+                return InputEvent::from_key(KeyEvent::special(Key::End));
             default:
-                return KeyEvent::special(Key::None);
+                return InputEvent::from_key(KeyEvent::special(Key::None));
             }
         }
         inbuf.erase(0, 1);
-        return KeyEvent::special(Key::Escape);
+        return InputEvent::from_key(KeyEvent::special(Key::Escape));
     }
     if (first == 0x0D || first == 0x0A) {
         inbuf.erase(0, 1);
-        return KeyEvent::special(Key::Enter);
+        return InputEvent::from_key(KeyEvent::special(Key::Enter));
     }
     if (first == 0x09) {
         inbuf.erase(0, 1);
-        return KeyEvent{Key::Tab, U'\t'};
+        return InputEvent::from_key(KeyEvent{Key::Tab, U'\t'});
     }
     if (first == 0x7F || first == 0x08) {
         inbuf.erase(0, 1);
-        return KeyEvent::special(Key::Backspace);
+        return InputEvent::from_key(KeyEvent::special(Key::Backspace));
     }
     if (first == 0x20) {
         inbuf.erase(0, 1);
-        return KeyEvent{Key::Space, U' '};
+        return InputEvent::from_key(KeyEvent{Key::Space, U' '});
     }
     if (first < 0x20) {
         inbuf.erase(0, 1);
-        return KeyEvent::special(Key::None); // other control keys are ignored
+        // Other control keys are ignored.
+        return InputEvent::from_key(KeyEvent::special(Key::None));
     }
     std::size_t length = 1;
     if (first >= 0xF0) {
@@ -490,28 +701,59 @@ std::optional<KeyEvent> Terminal::Impl::parse_buffered() {
     inbuf.erase(0, length);
     const std::u32string decoded = utf8_decode(sequence);
     if (decoded.empty() || decoded.front() == 0xFFFD) {
-        return KeyEvent::special(Key::None);
+        return InputEvent::from_key(KeyEvent::special(Key::None));
     }
-    return KeyEvent::character(decoded.front());
+    return InputEvent::from_key(KeyEvent::character(decoded.front()));
 }
 
 #endif // _WIN32
 
-void Terminal::Impl::render(const Canvas& canvas, Theme theme) {
+std::string Terminal::Impl::render_frame(const Canvas& canvas, Theme theme) {
     const int canvas_width = canvas.width();
     const int canvas_height = canvas.height();
     const bool size_changed =
         canvas_width != prev_width || canvas_height != prev_height;
     const bool full = !cache_valid || size_changed || theme != prev_theme;
 
-    const auto style_sgr = [theme](const Style& style) {
-        std::string out = "\x1b[0;";
+    const auto append_truecolor = [](std::string& out, int layer,
+                                     const Rgb& color) {
+        // layer 38 = foreground, 48 = background.
+        out += ';';
+        out += std::to_string(layer);
+        out += ";2;";
+        out += std::to_string(static_cast<int>(color.r));
+        out += ';';
+        out += std::to_string(static_cast<int>(color.g));
+        out += ';';
+        out += std::to_string(static_cast<int>(color.b));
+    };
+
+    const auto style_sgr = [theme, &append_truecolor](const Style& style) {
+        // Monochrome theme roles supply any channel without an explicit RGB
+        // override; both fg and bg are always set so state cannot leak between
+        // cells. Dark: ink = white on black, inverse = black on white.
+        // Light: swapped.
+        int fg_role = 0;
+        int bg_role = 0;
         if (theme == Theme::Dark) {
-            // ink = white on black, inverse = black on white.
-            out += style.ink ? "97;40" : "30;107";
+            fg_role = style.ink ? 97 : 30;
+            bg_role = style.ink ? 40 : 107;
         } else {
-            // ink = black on white, inverse = white on black.
-            out += style.ink ? "30;107" : "97;40";
+            fg_role = style.ink ? 30 : 97;
+            bg_role = style.ink ? 107 : 40;
+        }
+        std::string out = "\x1b[0";
+        if (style.fg) {
+            append_truecolor(out, 38, *style.fg);
+        } else {
+            out += ';';
+            out += std::to_string(fg_role);
+        }
+        if (style.bg) {
+            append_truecolor(out, 48, *style.bg);
+        } else {
+            out += ';';
+            out += std::to_string(bg_role);
         }
         if (style.bold) {
             out += ";1";
@@ -584,9 +826,8 @@ void Terminal::Impl::render(const Canvas& canvas, Theme theme) {
         }
     }
 
-    if (full || !frame.empty()) {
-        frame += "\x1b[0m";
-        flush(frame);
+    if (!frame.empty()) {
+        frame += "\x1b[0m"; // reset attributes at the end of every frame
     }
 
     prev_cells.resize(static_cast<std::size_t>(canvas_width) *
@@ -602,6 +843,14 @@ void Terminal::Impl::render(const Canvas& canvas, Theme theme) {
     prev_height = canvas_height;
     prev_theme = theme;
     cache_valid = true;
+    return frame;
+}
+
+void Terminal::Impl::render(const Canvas& canvas, Theme theme) {
+    const std::string frame = render_frame(canvas, theme);
+    if (!frame.empty()) {
+        flush(frame);
+    }
 }
 
 Terminal::Terminal() : impl_(std::make_unique<Impl>()) {}
@@ -648,8 +897,10 @@ std::expected<void, std::string> Terminal::init() {
     state.have_cp = true;
 
     // Raw input: no line buffering, echo, processed keys or quick-edit. Window
-    // events are needed so resizes are observable.
-    const DWORD new_in_mode = ENABLE_EXTENDED_FLAGS | ENABLE_WINDOW_INPUT;
+    // events are needed so resizes are observable, and mouse input so hover and
+    // clicks arrive as MOUSE_EVENT records.
+    const DWORD new_in_mode = ENABLE_EXTENDED_FLAGS | ENABLE_WINDOW_INPUT |
+                              ENABLE_MOUSE_INPUT;
     if (!SetConsoleMode(in, new_in_mode)) {
         state.restore_console();
         return std::unexpected(
@@ -707,12 +958,19 @@ std::expected<void, std::string> Terminal::init() {
     state.resize_pending = false;
     state.cache_valid = false;
     state.pending.clear();
-#if !defined(_WIN32)
+#ifdef _WIN32
+    state.mouse_buttons = 0; // no buttons held before the first mouse record
+#else
     state.inbuf.clear();
 #endif
     state.active = true;
     // Enter the alternate screen, clear it, home the cursor, hide the cursor.
     state.flush("\x1b[?1049h\x1b[2J\x1b[H\x1b[?25l");
+#ifndef _WIN32
+    // SGR mouse coordinates (1006) plus any-motion tracking (1003), so hover
+    // moves are reported as well as button presses.
+    state.flush("\x1b[?1006h\x1b[?1003h");
+#endif
     return {};
 }
 
@@ -721,8 +979,13 @@ void Terminal::shutdown() {
         return;
     }
     Impl& state = *impl_;
-    // Leave the alternate screen, show the cursor and reset attributes.
+    // Disable mouse tracking, leave the alternate screen, show the cursor and
+    // reset attributes.
+#ifdef _WIN32
     state.flush("\x1b[0m\x1b[?25h\x1b[?1049l");
+#else
+    state.flush("\x1b[0m\x1b[?1006l\x1b[?1003l\x1b[?25h\x1b[?1049l");
+#endif
     state.active = false;
     state.cache_valid = false;
     state.resize_pending = false;
@@ -733,6 +996,7 @@ void Terminal::shutdown() {
     state.width = 0;
     state.height = 0;
 #ifdef _WIN32
+    state.mouse_buttons = 0;
     state.restore_console();
     state.in = INVALID_HANDLE_VALUE;
     state.out = INVALID_HANDLE_VALUE;
@@ -762,13 +1026,13 @@ int Terminal::height() const {
     return impl_ ? impl_->height : 0;
 }
 
-std::optional<KeyEvent> Terminal::read_key(int timeout_ms) {
+std::optional<InputEvent> Terminal::read_event(int timeout_ms) {
     if (!impl_ || !impl_->active) {
         return std::nullopt;
     }
     Impl& state = *impl_;
     if (!state.pending.empty()) {
-        const KeyEvent event = state.pending.front();
+        const InputEvent event = state.pending.front();
         state.pending.pop_front();
         return event;
     }
@@ -801,36 +1065,50 @@ std::optional<KeyEvent> Terminal::read_key(int timeout_ms) {
         if (!ReadConsoleInputW(state.in, &record, 1, &read) || read == 0) {
             return std::nullopt;
         }
-        if (record.EventType == WINDOW_BUFFER_SIZE_EVENT) {
+        switch (record.EventType) {
+        case WINDOW_BUFFER_SIZE_EVENT:
             (void)state.refresh_size();
             state.resize_pending = true;
             return std::nullopt;
+        case KEY_EVENT: {
+            const KEY_EVENT_RECORD& key = record.Event.KeyEvent;
+            if (!key.bKeyDown) {
+                break;
+            }
+            const std::optional<KeyEvent> event = translate_key_event(key);
+            if (!event) {
+                break;
+            }
+            for (WORD repeat = 1; repeat < key.wRepeatCount; ++repeat) {
+                state.pending.push_back(InputEvent::from_key(*event));
+            }
+            return InputEvent::from_key(*event);
         }
-        if (record.EventType != KEY_EVENT) {
-            continue; // mouse/focus/etc. events are ignored
+        case MOUSE_EVENT: {
+            const std::optional<MouseEvent> mouse = translate_mouse_event(
+                record.Event.MouseEvent, state.mouse_buttons, state.window_left,
+                state.window_top);
+            if (!mouse) {
+                break;
+            }
+            return InputEvent::from_mouse(*mouse);
         }
-        const KEY_EVENT_RECORD& key = record.Event.KeyEvent;
-        if (!key.bKeyDown) {
-            continue;
+        default:
+            break; // focus and other console events are ignored
         }
-        const std::optional<KeyEvent> event = translate_key_event(key);
-        if (!event) {
-            continue;
-        }
-        for (WORD repeat = 1; repeat < key.wRepeatCount; ++repeat) {
-            state.pending.push_back(*event);
-        }
-        return event;
     }
 #else
     const auto start = std::chrono::steady_clock::now();
     for (;;) {
         for (;;) {
-            const std::optional<KeyEvent> parsed = state.parse_buffered();
+            const std::optional<InputEvent> parsed = state.parse_buffered();
             if (!parsed) {
                 break;
             }
-            if (parsed->key != Key::None) {
+            if (parsed->kind == InputEvent::Kind::Mouse) {
+                return parsed;
+            }
+            if (parsed->key.key != Key::None) {
                 return parsed;
             }
         }
@@ -869,7 +1147,7 @@ std::optional<KeyEvent> Terminal::read_key(int timeout_ms) {
         if (poll_result == 0) {
             if (lone_escape) {
                 state.inbuf.clear();
-                return KeyEvent::special(Key::Escape);
+                return InputEvent::from_key(KeyEvent::special(Key::Escape));
             }
             return std::nullopt;
         }
@@ -887,6 +1165,35 @@ std::optional<KeyEvent> Terminal::read_key(int timeout_ms) {
         state.inbuf.append(buffer, static_cast<std::size_t>(count));
     }
 #endif
+}
+
+std::optional<KeyEvent> Terminal::read_key(int timeout_ms) {
+    if (!impl_ || !impl_->active) {
+        return std::nullopt;
+    }
+    // Key-only compatibility wrapper: mouse events are skipped, and the timeout
+    // budget is shared across the skipped events.
+    const auto start = std::chrono::steady_clock::now();
+    for (;;) {
+        int wait_ms = timeout_ms;
+        if (timeout_ms > 0) {
+            const auto elapsed =
+                std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now() - start)
+                    .count();
+            if (elapsed >= timeout_ms) {
+                return std::nullopt;
+            }
+            wait_ms = static_cast<int>(timeout_ms - elapsed);
+        }
+        const std::optional<InputEvent> event = read_event(wait_ms);
+        if (!event) {
+            return std::nullopt; // timeout, resize, or no more input
+        }
+        if (event->kind == InputEvent::Kind::Key) {
+            return event->key;
+        }
+    }
 }
 
 void Terminal::present(const Canvas& canvas, Theme theme) {

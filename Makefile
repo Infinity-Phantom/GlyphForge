@@ -1,6 +1,6 @@
 # GlyphForge build (C++23, g++). On Windows use build.ps1 / build.bat.
 CXX ?= g++
-CXXFLAGS ?= -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -Isrc
+CXXFLAGS ?= -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Isrc
 
 ifeq ($(OS),Windows_NT)
 LDLIBS += -lwinmm

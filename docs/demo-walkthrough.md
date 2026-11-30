@@ -1,265 +1,319 @@
 # Demo walkthrough: Emberfall and First Steps
 
-Two complete scenarios ship with the repository:
+GlyphForge 1.1 ships two complete, playable scenarios as source trees and as
+packed `.zip` packages:
 
-| Package | Source tree | Theme | Size | Contents |
-| --- | --- | --- | --- | --- |
-| `games/emberfall.zip` | `games/emberfall/` | dark | 3 maps, 5 NPCs | full quest, 2 battles, item pickup, script shop, `exec` demo, 5 music tracks |
-| `games/tutorial.zip` | `games/tutorial/` | light | 1 map, 1 NPC | one of each core feature: intro, dialogue choice, battle, item pickup, ending |
+| Package | Source | Theme | Contents |
+| --- | --- | --- | --- |
+| `games/emberfall.zip` | `games/emberfall/` | dark | 3 maps, 5 NPCs, a full quest, 2 classes, a 9-skill tree, 8 items (3 equipment slots), a 4-node achievement tree, a recruitable party member, 2 tactical encounters (including a 3-vs-3 boss), an `exec` permission demo and 5 music tracks. |
+| `games/tutorial.zip` | `games/tutorial/` | light | 1 map, 1 NPC, 1 class, 2 skills, 3 items, a 3-node achievement tree, a guided lesson and a 2-enemy tactical battle. |
 
-Both are self-contained `.zip` packages built from the source trees. The source
-is what you edit; the `.zip` files are build products committed for convenience.
-`games/README.md` is the short in-repo description; this page is the detailed
-walkthrough. Screens on this page were captured with `--frames`; blank rows may
-be trimmed and long log/speaker areas shortened to keep the page readable.
-
-Validate both first:
+Both packages are self-contained (`game.json`, `maps/*.json`, `scripts/*.gfs`,
+`music/*.wav`). The sources are what you edit; the `.zip` files are build
+products. Validate and repack them with the engine — no Python:
 
 ```powershell
 .\build\glyphforge.exe --check games\emberfall.zip
 .\build\glyphforge.exe --check games\tutorial.zip
+
+# after editing the source trees:
+.\build\glyphforge.exe --pack games\emberfall
+.\build\glyphforge.exe --pack games\tutorial
 ```
 
-Both print `OK` with exit code 0. Run one with:
+`--check` on Emberfall reports `DANGEROUS (exec or file access requested)`
+because of the Oracle demo; the tutorial is `safe`.
+
+Run a demo:
 
 ```powershell
-.\build\glyphforge.exe games\emberfall.zip
+.\build\glyphforge.exe games\emberfall.zip     # the full game
+.\build\glyphforge.exe games\tutorial.zip      # the guided lesson
 ```
 
-or headless, as the end-to-end replays do:
+The scenario picker (no argument) lists both from `./games/`.
 
-```powershell
-.\build\glyphforge.exe games\emberfall.zip --replay tests\replay\emberfall_full.txt --trust --seed 7
-.\build\glyphforge.exe games\tutorial.zip --replay tests\replay\tutorial_full.txt --seed 3
-```
-
-The verified outcome of the Emberfall replay is a title-screen snapshot with all
-quest flags set, the Warden and boar defeated, and the ending reached:
-
-```json
-{"state":"title","map":"village","x":11,"y":5,"facing":"left","script_active":false,
- "last_battle_result":"win",
- "flags":{"boar_defeated":true,"ember_shard_taken":true,"gate_open":true,
-          "intro_seen":true,"quest_done":true,"quest_started":true,
-          "warden_defeated":true},
- "player":{"name":"Wanderer","level":2,"hp":68,"max_hp":68,"mp":24,"max_mp":24,
-           "atk":10,"def":5,"gold":116,"xp":13},
- "inventory":{"potion":6},"music":"title"}
-```
-
-(The JSON above is reflowed and trimmed to selected fields for readability; the
-engine prints the full snapshot on one line.)
+The screens below are real `--frames` captures from the shipped packages
+(100×30 canvas, trailing spaces trimmed, cropped to the interesting rows).
 
 ---
 
-## Emberfall — "A small tale of ashes"
+# Emberfall — "A small tale of ashes"
 
-A short 5–10 minute monochrome RPG with a beginning, a quest, a boss and an
-ending. It is the reference for what a complete scenario looks like: NPC
-dialogue, branching choices, flags, a gated route, two fights, a shop, an item
-pickup, music changes and one scripted ending.
+A 10–20 minute RPG demo with a beginning, a quest, two tactical fights and an
+ending. `theme` is `dark` with a custom ash palette: brown-gray borders, gold
+titles, green NPCs, red enemies, blue MP, a single map frame and 5 lines of
+custom `title_art`.
 
-### The story in one paragraph
+## Classes
 
-The hearths of Emberfall are dying. The Warden stole the Ember Shard and keeps it
-in the Sunken Ruins north through the Ashen Woods. Elder Maeve asks the wanderer
-to retrieve it. Along the way there is a merchant, a gate guard, a pessimistic
-villager, a boar, an optional "Oracle" that demonstrates the dangerous `exec`
-permission, and the Warden itself. Returning the shard ends the story.
+New Game opens the class-select screen (Emberfall defines two classes):
 
-### Starting screen
+| Class | Glyph / color | Bonus over base | Per level | Move / Range | Starting skill |
+| --- | --- | --- | --- | --- | --- |
+| `warrior` | `W` `#e0a050` | HP +15, ATK +4, DEF +3, SPD +1 | HP +8, MP +2, ATK +2, DEF +2 | 4 / 1 | `slash` |
+| `mage` | `M` `#80a0ff` | MP +15, ATK +1, SPD +2 | HP +4, MP +6, ATK +2, DEF +1, SPD +1 | 3 / 3 | `firebolt` |
 
 ```text
-   GLYPHFORGE                                                               dark  |  emberfall.zip
-
-
-             ┌────────────────────────────────────────────────────────────────────────┐
-             │                                                                        │
-             │   G L Y P H F O R G E                                                  │
-             │   a small terminal role-playing engine                                 │
-             │                                                                        │
-             │   Emberfall                                                            │
-             │   A small tale of ashes                                                │
-             │                                                                        │
-             │                                                                        │
-             │    ▸ New Game                                                          │
-             │      Continue  (no saves)                                              │
-             │      Load Game                                                         │
-             │      Scenario Info                                                     │
-             │      Change Scenario                                                   │
-             │      Quit                                                              │
-             │                                                                        │
-             │                                                                        │
-             │                                                                        │
-             │                                                                        │
-             │                                                                        │
-             │                                                                        │
-             │ Up/Down select   Enter confirm   T theme   emberfall.zip               │
-             └────────────────────────────────────────────────────────────────────────┘
+      ╔  CHOOSE YOUR CLASS  ═════════════════════════════════════════════════════════════════╗
+      ║ W Warrior                      Warrior                                               ║
+      ║ M Mage                         Level 1: HP 75  MP 20  ATK 12  DEF 7                  ║
+      ║                                SPD 6   MOV 4   RNG 1                                 ║
+      ║                                Bonuses: HP +15  MP +0  ATK +4  DEF +3  SPD +1        ║
+      ║                                Per level: HP +8  MP +2  ATK +2  DEF +2  SPD +0       ║
+      ║                                Starting skills: Slash                                ║
+      ║                                Ash and iron. High health, heavy hits and a cleaving  ║
+      ║                                strike that hits a whole cluster of foes.             ║
+      ║ Up/Down select   Enter begin   Esc back                                              ║
+      ╚══════════════════════════════════════════════════════════════════════════════════════╝
 ```
 
-(The engine draws boxes with Unicode box-drawing characters; the frame above
-was captured verbatim from `--frames`, with the surrounding blank rows trimmed.)
+The class-select preview shows base stats plus class bonuses. The equipped
+starting sword is added once the game begins (the Status screen then shows
+ATK 14 for the Warrior: base 8 + class 4 + sword 2).
 
-### Full quest walkthrough
+## Quest walkthrough
 
-Coordinates are `(x, y)`, 0-based, matching the map files. Movement is one tile
-per press; Confirm is Enter or Space.
-
-1. **Village — start (12,9), facing up.** New Game runs the map's `on_enter`
-   script `scripts/village_enter.gfs`, which is guarded by `flag.intro_seen`:
-   three narration lines and a toast that tells you to find Elder Maeve. After
-   the narration you stand in Ember Village:
+1. **Village (start at 12,9, facing up).** After choosing a class, the map's
+   `on_enter` script (`scripts/village_enter.gfs`, guarded by
+   `flag.intro_seen`) plays a four-line intro, unlocks the root achievement
+   *First Steps* and teaches the controls. Cropped explore frame:
 
    ```text
-      Emberfall  ·  Ember Village                              Wanderer  Lv1  HP 60/60  MP 20/20  30G
-
-
-      Find Elder Maeve in the plaza and press Confirm.
-
-
-                                         ████████████=████████████
-                                         █···········=···········█
-                                         █··▓·······G=········▓··█
-                                         █···········=···········█
-                                         █······=========········█
-                                         █····=====E====M====····█
-                                         █···········=···········█
-                                         █···········=···········█
-                                         █···===·O···=·····===···█
-                                         █···········@·R·········█
-                                         █··▓········=········▓··█
-                                         █···········=···········█
-                                         █████████████████████████
-
-
-     Facing up  ·  (12, 9)
-     WASD/Arrows move   Enter interact   Esc menu   T theme                                    0m 04s
+      Emberfall  ·  Ember Village  (12, 9)                  Wanderer Lv1 HP 75/75 MP 20/20 30G 0m 01s
+   ┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
+   │  Achievement unlocked: First Steps!                                                              │
+   │                                    ████████████=████████████                                     │
+   │                                    █···········=···········█                                     │
+   │                                    █··▓·······G=········▓··█                                     │
+   │                                    █····≈······=···········█                                     │
+   │                                    █······=========········█                                     │
+   │                                    █····=====E====M====····█                                     │
+   │                                    █···········=···········█                                     │
+   │                                    █···········=···········█                                     │
+   │                                    █···===·O···=·····===···█                                     │
+   │                                    █···········@·R·········█                                     │
+   │                                    █··▓········=········▓··█                                     │
+   │                                    █···········=···········█                                     │
+   │                                    █████████████████████████                                     │
+   └──────────────────────────────────────────────────────────────────────────────────────────────────┘
+     Facing up  ·  (12, 9)  WASD/Arrows move   Enter interact   E inventory   K skills   Y achievements ...
    ```
 
-2. **Talk to Elder Maeve (10,5).** Walk north to `(12,5)` and west to `(11,5)`,
-   facing left. Confirm starts `scripts/elder.gfs`: three dialogue lines and a
-   choice.
-
-3. **Accept or decline.** The choice offers *“I will find the Ember Shard.”* and
-   *“I am not ready yet.”* Accepting sets `flag.quest_started` and
-   `flag.gate_open`, gives one potion and 10 gold, and opens the north gate.
-   Declining only shows a line; you can talk again. The choice looks like this:
+2. **Talk to Elder Maeve (10,5).** Walk up/left to the plaza and face her, then
+   press Confirm. She explains that the Warden stole the Ember Shard and offers
+   a choice (*accept* / *decline*). Accepting sets `flag.quest_started`,
+   `flag.gate_open`, gives a potion, 10 gold and **1 skill point** (press `K` to
+   spend it), and unlocks *First Steps* if the intro did not already.
 
    ```text
-    ┌────────────────────────────────────────────────────────────────────────────────────────────────┐
-    │  Will you retrieve the Ember Shard from the ruins?                                             │
-    │                                                                                                │
-    │  ▸ I will find the Ember Shard.                                                                │
-    │    I am not ready yet.                                                                         │
+   ╔════════════════════════════════════════════════════════════════════════════════════════════════╗
+   ║  Elder Maeve                                                                                   ║
+   ║  Then take this potion, a little coin and a point of insight. The old pass gate is open now.   ║
+   ╚════════════════════════════════════════════════════════════════════════════════════════════════╝
+   ```
+
+3. **Optional village errands.**
+   | NPC | Position | What |
+   | --- | --- | --- |
+   | Merchant Dell | (15,5) | script-authored shop: Iron Sword 45g (auto-equipped) or a Potion for 20g. |
+   | Gate Guard | (11,2) | explains the closed/open north pass. |
+   | The Oracle | (8,8) | the dangerous-`exec` demonstration (see below). |
+   | Villager Rowan | (14,9) | flavour dialogue that changes after the quest. |
+
+4. **North gate (12,0).** The trigger `north_gate` checks
+   `flag.quest_started and flag.gate_open`; when open it notifies and warps to
+   the Ashen Woods at (8,12). Before the quest it only hints that Elder Maeve
+   can open it.
+
+5. **Ashen Woods.** The hidden cache at **(4,6)** is a one-time pickup: a
+   Greater Potion, the `ash_cloak` armor (auto-equipped) and the hidden
+   *Ash Walker* achievement. Walking north onto **(8,9)** starts the one-time
+   `boar_ambush` tactical encounter. Losing warps the player home and heals;
+   the one-time ambush does not repeat, but the quest can continue. Fleeing
+   returns to the trail.
+
+   ```text
+    Battle: Ashen Ambush                                                                       Round 1
+    ┌──────────────┐ ┌ Status ───────────────────────────────────────────────────────────────────────┐
+    │              │ │Turn order: @ b                                                                │
+    │              │ │───────────────────────────────────────────────────────────────────────────────│
+    │    ##   ##   │ │@ Wanderer 80/80 HP 20/20 MP                                                   │
+    │      @b      │ │b Ashen Boar 34/34 HP 0/0 MP                                                   │
+    │              │ │                                                                               │
+    │    ##   ##   │ │                                                                               │
+    │              │ │                                                                               │
+    │              │ │                                                                               │
+    └──────────────┘ └───────────────────────────────────────────────────────────────────────────────┘
+    ┌ Log ───────────────────────────────────────────────────────────────────────────────────────────┐
+    │Ashen Ambush begins!                                                                            │
+    │Wanderer's turn.                                                                                │
     │                                                                                                │
     └────────────────────────────────────────────────────────────────────────────────────────────────┘
+    ┌ Action ────────────────────────────────────────────────────────────────────────────────────────┐
+    │[ Attack ]  Skills   Items   Defend   Leave                                                     │
+    │                                                                                                │
+    │                                                                                                │
+    │                                                                                                │
+    └────────────────────────────────────────────────────────────────────────────────────────────────┘
+    Up/Down: choose  Enter: confirm  Esc: back
    ```
 
-   Choose with Up/Down and confirm with Enter. Declining is safe: talking to her
-   again re-offers the quest.
+6. **Sunken Ruins.** The north forest exit (8,0) leads to the ruins entrance
+   (10,13). The processional way leads up to the Warden at **(10,4)**: Lyra
+   steps out and joins the party with `join lyra`, then `warden_fight` starts a
+   **3-versus-3** battle (Warrior + Lyra vs the Warden + two Cinder Wisps).
+   Winning gives `ember_shard` + `ember_amulet` (auto-equipped), sets
+   `flag.warden_defeated` / `flag.ember_shard_taken` and unlocks
+   *Warden Felled*. A defeat warps home and heals; the boss trigger repeats.
 
-4. **Optional village errands.**
-   * **Merchant Dell (15,5)** — a script-authored shop. With at least 20 gold you
-     can choose to buy a Potion for 20 gold (`scripts/merchant.gfs`).
-   * **Villager Rowan (14,9)** — reacts to quest state (`scripts/branch.gfs`
-     pattern; increases flavour after the quest).
-   * **Gate Guard (11,2)** — explains the barred gate and updates after the
-     quest starts.
-   * **The Oracle (8,8)** — the dangerous-permission demo, see below.
-5. **North gate (12,0).** Walk to `(12,1)` and step up onto `(12,0)`, which is
-   an `"enter"` trigger running `scripts/gate_pass.gfs`. If
-   `flag.quest_started and flag.gate_open` are set it plays a toast, switches to
-   the forest track and warps you to the Ashen Woods at `(8,12)`; otherwise it
-   only says the gate is barred.
-6. **Ashen Woods.** Walk north to `(8,9)` to hit the one-time boar trigger
-   (`scripts/forest_battle.gfs`). The script plays the battle track, describes
-   the ambush, then runs `battle boar`:
-   * **win** — `flag.boar_defeated = true`, a potion is given, the forest track
-     returns;
-   * **flee** — you escape, no flag, one toast;
-   * **defeat** — you wake back in the village at `(12,9)`, fully healed, with a
-     line from the Elder. The forest fight is a `"once": true` trigger, so a
-     player who loses can walk back and try again.
-   The optional cache at `(4,6)` is another one-time trigger and gives a potion.
-   Continue north along the trail to the exit at `(8,0)`, which leads to the
-   Sunken Ruins arrival tile `(10,13)`.
-7. **Sunken Ruins.** Walk north along the processional way to `(10,4)` to trigger
-   the Warden (`scripts/ruins_boss.gfs`, repeatable trigger, flag-guarded after a
-   win). Victory gives `ember_shard`, sets `flag.warden_defeated` and
-   `flag.ember_shard_taken`; a defeat warps you home and heals you, so the boss
-   is retryable; a flee leaves it alive.
-8. **Return to Elder Maeve (10,5).** Take the south exit at `(10,14)` to the
-   forest at `(8,1)`, then the forest south exit at `(8,14)` to the village at
-   `(12,1)`, then walk to `(11,5)` beside her and Confirm. Because
-   `flag.warden_defeated` is set, she takes the shard, gives 50 gold and two
-   potions, sets `flag.quest_done`, switches to the title music and calls
-   `end_game` with the closing message. Enter on the ending screen returns to
-   the title.
+7. **Return to Elder Maeve.** She takes the shard, pays 50 gold and 2 Greater
+   Potions, sets `flag.quest_done`, switches to the title music and calls
+   `end_game`:
 
-### The dangerous Oracle demo
+   ```text
+                 ╔  THE END  ═══════════════════════════════════════════════════════╗
+                 ║            The Ember Shard glows in Elder Maeve's hands.         ║
+                 ║      For the first time in years the hearths of Emberfall burn   ║
+                 ║                               bright.                            ║
+                 ║                   Thank you for playing Emberfall.               ║
+                 ╚══════════════════════════════════════════════════════════════════╝
+                          Thanks for playing Emberfall.
+   ```
 
-The Oracle at `(8,8)` is the scenario's intentional `exec` demonstration.
-`game.json` declares `"permissions": { "exec": true }`, so loading Emberfall
-interactively first shows the consent screen (unless you passed `--trust` or
-`--deny-dangerous`). Its script says two lines, then runs:
+## Map coordinates
 
-```gfs
-if os == "windows"
-    exec "echo Hello from Emberfall!"
-else
-    exec "echo Hello from Emberfall!"
-end
+| Map | Size | Entities |
+| --- | --- | --- |
+| `village` | 25×13 | start (12,9); Elder (10,5); Merchant (15,5); Guard (11,2); Oracle (8,8); Rowan (14,9); north-gate trigger (12,0) → forest (8,12) |
+| `forest` | 25×15 | warp-in (8,12); boar trigger (8,9, `once`); hidden cache (4,6, `once`); exit (8,14) → village (12,1); exit (8,0) → ruins (10,13) |
+| `ruins` | 21×15 | warp-in (10,13); Warden trigger (10,4, repeatable); exit (10,14) → forest (8,1) |
 
-if exec.exit == 0
-    say "Oracle" "The machine answered: Hello from Emberfall!"
-else
-    notify "The Oracle's machine stays silent."
-    say "Oracle" "No matter. The words are not for everyone. Walk on."
-end
-```
+Every position is reachable on foot; the map borders are solid except at exits
+and the north-gate tile.
 
-A portable command is deliberately used: `echo` exists in both `cmd.exe` and
-`/bin/sh`. Nothing else in the scenario depends on the result.
+## Skills, items and achievements used by the demo
 
-**With permission granted** (`--trust`, or Allow on the consent screen), the
-command output panel shows:
+The `K` screen shows every skill in the manifest. `slash`, `cleave`,
+`toughness`, `firebolt`, `mend`, `ember_lance` and `cinder_cross` are learnable
+north of the class skill; `spark` and `ash_nova` are enemy skills. Between them
+the tree demonstrates every target kind (`enemy`, `ally`, `self`, `tile`) and
+every shape (`single`, `radius`, `line`, `cross`).
 
 ```text
- ┌  COMMAND OUTPUT  ────────────────────────────────────────────────────────────────────────────┐
- │  $ echo Hello from Emberfall!                                                                │
- │  exit code 0                                                                                 │
- │                                                                                              │
- │  Hello from Emberfall!                                                                       │
- │                                                                                              │
- │                                                                                              │
- │  Up/Down scroll   Enter close   [1/1]                                                         │
- └──────────────────────────────────────────────────────────────────────────────────────────────┘
+   SKILLS                                                                          Skill points: 1
+    ╔  SKILL TREE  ══════════════════════════════════════════════════════════════════════════╗
+    ║  [x] / Slash                      │ Slash                                              ║
+    ║  [+] * Cleave                     │ Learned                                            ║
+    ║  [+] # Toughness                  │ Active skill   Target: Enemy   Shape: Single       ║
+    ║  [+] ~ Firebolt                   │ Cost: 1 SP   Required level 1   MP 0   Cooldown 0  ║
+    ║  [ ] + Mend                       │ Range 1   Area 0   Power 4                         ║
+    ║  [ ] | Ember Lance                │ A quick, reliable strike. Costs nothing and never  ║
+    ║  [ ] + Cinder Cross               │ misses its turn.                                   ║
+    ║  [+] * Spark                      │                                                    ║
+    ║  [+] @ Ash Nova                   │                                                    ║
+    ║ Enter learn   Up/Down select   PgUp/PgDn jump   Esc back                               ║
+    ╚══════════════════════════════════════════════════════════════════════════════════════════╝
 ```
 
-**With permission denied** (press Esc on the consent screen, or launch with
-`--deny-dangerous`, or replay without `--trust`), nothing is executed:
+Items: `potion` (+25 HP), `greater_potion` (+50 HP), `mana_draught` (+15 MP),
+`ember_shard` (key), `rusty_sword` (+2 ATK, starting), `iron_sword` (+4 ATK,
+shop), `ash_cloak` (+2 DEF, +5 HP, hidden cache), `ember_amulet` (+5 MP, +1 SPD,
+Warden reward). `E` shows the pack, slots and derived stats:
 
 ```text
- ┌  COMMAND OUTPUT  ────────────────────────────────────────────────────────────────────────────┐
- │  $ echo Hello from Emberfall!                                                                │
- │  blocked by scenario permissions                                                             │
- │                                                                                              │
- │  Blocked: this scenario was not granted the 'exec' permission.                               │
- │  Restart the scenario and allow dangerous permissions, or launch the engine with --trust.    │
- │                                                                                              │
- │  Up/Down scroll   Enter close   [1/1]                                                         │
- └──────────────────────────────────────────────────────────────────────────────────────────────┘
+   INVENTORY                                                                                   30G
+     ╔  PACK  ══════════════════════════════════════════════════════════════════════════╗
+     ║      ! Potion  x2  (Heal)                    │ Potion                                ║
+     ║  [E] / Rusty Sword  x1  (Weapon)             │ Heal   in pack   x2                   ║
+     ║                                              │ Price: 20G                            ║
+     ║                                              │ A bitter herb draught. Restores 25    ║
+     ║                                              │ HP.                                   ║
+     ║                                              │ Equipment                             ║
+     ║                                              │ Weapon   : Rusty Sword                ║
+     ║                                              │ Armor    : (empty)                    ║
+     ║                                              │ Accessory: (empty)                    ║
+     ║                                              │ HP 75  MP 20  ATK 14  DEF 7  SPD 6    ║
+     ║ Enter use / equip / unequip   Esc back                                               ║
+     ╚══════════════════════════════════════════════════════════════════════════════════════╝
 ```
 
-`exec.exit` is `-1`, the Oracle takes the harmless fallback line, and play
-continues. To reach the Oracle manually from the start: walk left three times
-from `(12,9)` to `(9,9)`, up to `(9,8)`, press Left (blocked by the solid NPC,
-but you turn left), then Confirm, and Confirm twice through the dialogue.
+Achievement tree (`Y`): root `first_steps`, children `boar_slayer`,
+`warden_felled` and the hidden `ash_walker`. Hidden nodes are not listed until
+unlocked; the header shows `unlocked / total`.
 
-### Music
+```text
+   ACHIEVEMENTS                                                                              1 / 4
+     ╔  ACHIEVEMENT TREE  ══════════════════════════════════════════════════════════════╗
+     ║  [x] * First Steps                           │ First Steps                           ║
+     ║    [ ] b Boar Slayer                         │ Unlocked                              ║
+     ║    [ ] W Warden Felled                       │ Begin the tale of Emberfall.          ║
+     ║ Up/Down select   PgUp/PgDn jump   Esc back                                           ║
+     ╚══════════════════════════════════════════════════════════════════════════════════════╝
+```
 
-| Name | File | Mood (as authored) |
+Party actor: `lyra` (mysterious mage, `L`, `#80c0ff`, class `mage`, HP 26 / MP 20,
+skills `firebolt` + `mend`). With the class bonus her derived speed is 10, so
+she acts before the Warrior and the wisps. `ruins_boss.gfs` calls `join lyra`,
+so she stays in the save after the fight, and the boss encounter is a full
+many-vs-many battle.
+
+Encounters:
+
+| Encounter | Name | Enemies | Terrain | Flee / escape distance |
+| --- | --- | --- | --- | --- |
+| `boar_ambush` | Ashen Ambush | `boar` | 14×8, four pillar blocks | yes / 7 |
+| `warden_fight` | The Warden | `warden`, `wisp`, `wisp` | 14×8, four pillar blocks | yes / 8 |
+
+Enemy AI: the boar moves to the nearest party member while `distance > 1`,
+otherwise attacks. The Warden does the same and uses `ash_nova` when below 50%
+HP. The wisps flee below 30% HP, keep their distance, and cast `spark` on the
+weakest party member.
+
+## Battle tips
+
+* Press `Enter` on your own tile to skip movement — the boar starts one tile
+  away, so the first round can go straight to Attack.
+* The action menu starts on `Attack`; `Up`/`Down` reaches Skills, Items, Defend
+  and Leave. `Esc` steps back.
+* `Defend` halves incoming damage until your next turn; `Leave` succeeds
+  automatically when every living party member is farther than
+  `escape_distance` from every living enemy, otherwise it is a 50% roll.
+* Turn order is descending speed per round. Defeated units are skipped.
+* The Warrior wants `cleave` (radius 1) against clusters; the Mage wants
+  `firebolt` at range and `mend` on wounded allies. Skill points come from
+  level-ups (XP from battles), Elder Maeve's reward and the quest acceptance.
+* Equipment matters: the Ash Cloak and Ember Amulet are free quest rewards; the
+  Iron Sword is a shop upgrade.
+
+## The Oracle: dangerous `exec` with a fallback
+
+`game.json` declares `"permissions": { "exec": true }` because the Oracle at
+(8,8) runs `exec "echo Hello from Emberfall!"`. For a normal launch, the engine
+shows the consent screen before the game starts (default **Deny**). With
+`--trust` the command runs; with `--deny-dangerous` (or Deny/Esc on the consent
+screen) it is blocked and `exec.exit` is `-1`. Either way the Oracle's script
+takes a branch so gameplay continues.
+
+```powershell
+# allow it for this run
+.\build\glyphforge.exe games\emberfall.zip --replay tests\replay\oracle_demo.txt --trust --seed 7
+
+# deny it (no consent prompt in replay)
+.\build\glyphforge.exe games\emberfall.zip --replay tests\replay\oracle_demo.txt --seed 7
+```
+
+The final snapshots end in `explore` on the village map; the difference is
+`exec_exit` and the toast:
+
+| Run | `exec_exit` | Toast |
+| --- | --- | --- |
+| `--trust` | `0` | (success branch, no fallback toast) |
+| no trust | `-1` | `The Oracle's machine stays silent.` |
+
+## Music
+
+| Name | File | Mood |
 | --- | --- | --- |
 | `title` | `music/title.wav` | sombre D natural minor |
 | `village` | `music/village.wav` | warm C major waltz |
@@ -267,187 +321,158 @@ but you turn left), then Confirm, and Confirm twice through the dialogue.
 | `ruins` | `music/ruins.wav` | ominous D harmonic minor |
 | `battle` | `music/battle.wav` | driving E minor |
 
-The map JSONs select `village`, `forest` and `ruins`; scripts switch to
-`battle`, back to area tracks, and finally to `title` for the ending.
+Map music plays on arrival, `battle`/encounter music during battles (the
+previous track resumes afterwards), and the `title` track on the title screen.
 
-### Quest flags set by Emberfall
+## Headless verification
 
-| Flag | Set when |
-| --- | --- |
-| `flag.intro_seen` | first village `on_enter` |
-| `flag.quest_started` | accepting the Elder's quest |
-| `flag.gate_open` | same choice |
-| `flag.boar_defeated` | winning the forest boar fight |
-| `flag.forest_cache_found` | taking the forest cache |
-| `flag.warden_defeated` | winning the ruins boss fight |
-| `flag.ember_shard_taken` | same |
-| `flag.quest_done` | returning the shard to the Elder |
-
----
-
-## First Steps (tutorial) — "A tiny garden"
-
-A one-map teaching scenario, `theme: light` (black ink on white), with
-deliberately commented scripts that explain each command. It is the best file to
-read first: `games/tutorial/scripts/*.gfs`.
-
-Map: `garden`, 15×9. Start `(4,6)` facing up. Guide at `(6,4)`, tall-grass
-battle trigger at `(4,2)` (`"once": false`), one-time flowerbed pickup at
-`(10,5)`, `on_enter` = `scripts/garden_enter.gfs`.
-
-### Walkthrough
-
-1. **New Game.** `garden_enter.gfs` runs once (guarded by `flag.intro_seen`):
-   sets the flag, starts the garden music, and prints three narration lines
-   explaining that maps, scripts, music and the manifest are all data.
-2. **Talk to the Guide (6,4).** From `(4,6)` walk up twice and right once to
-   `(5,4)`, then Confirm. The Guide welcomes you and offers a choice: fight the
-   slime or get a hint. Both branches are only dialogue + teaching text.
-3. **Fight the slime.** Walk north twice and left once into the tall grass at
-   `(4,2)`. The trigger is repeatable (`"once": false`) so a defeat is
-   recoverable; the script is `grass_battle.gfs`:
-
-   ```gfs
-   if flag.slime_beaten
-       say "Only a harmless puddle remains in the tall grass."
-       return
-   end
-
-   say "A Garden Slime bounces out of the tall grass!"
-   battle slime
-
-   if battle.result == "defeat"
-       heal 999
-       notify "The slime oozes away. Try again when you are ready."
-   elif battle.result == "flee"
-       notify "You step back out of the grass."
-   else
-       give potion 1
-       set flag.slime_beaten = true
-       notify "Victory! You found a potion."
-       say "Return to the Guide to finish the lesson."
-   end
-   ```
-
-   The battle screen:
-
-   ```text
-      BATTLE                                                                             Garden Slime
-                                         ┌─────────────────────┐
-                                         │                     │
-                                         │        s s s        │
-                                         │        s s s        │
-                                         │        s s s        │
-                                         │                     │
-                                         └─────────────────────┘
-                                       [████████████████████] 12/12
-
-     ┌  LOG  ───────────────────────────────────────────────────────────────────────────────────────┐
-     │ Garden Slime blocks your path!                                                               │
-     │                                                                                              │
-     └──────────────────────────────────────────────────────────────────────────────────────────────┘
-
-      ▸ Attack                                                           Apprentice   Lv 1
-        Defend                                                           HP [██████████]
-        Item                                                             MP [██████████]
-        Flee
-      Up/Down choose   Enter confirm   Esc back
-   ```
-
-4. **Pick up the flowerbed potion** at `(10,5)` (one-time trigger). This is the
-   optional item-pickup lesson.
-5. **Return to the Guide.** With `flag.slime_beaten` set, her script prints the
-   closing lines and calls `end_game` with the tutorial-complete message. Enter
-   returns to the title.
-
-Verified replay result: `state=title`, `flag.slime_beaten=true`,
-`flag.intro_seen=true`, `last_battle_result=win`, inventory `{potion: 2}`.
-
----
-
-## What each demo demonstrates
-
-| Authoring feature | Emberfall | First Steps |
-| --- | --- | --- |
-| Project manifest / title / info | `game.json` | `game.json` |
-| Multi-map travel with exits | `forest`, `ruins` exits | — |
-| `on_enter` + first-visit guard | `village_enter.gfs` | `garden_enter.gfs` |
-| NPC dialogue & speaker | 5 NPCs | Guide |
-| Choice with 2 options | Elder, Merchant | Guide |
-| Branching dialogue | Rowan, Guard | — |
-| Flag state / quest stages | quest flags | `flag.slime_beaten` |
-| Flag-gated trigger (gate) | `gate_pass.gfs` | — |
-| Script-authored shop | `merchant.gfs` | — |
-| One-time trigger + reward | forest cache | flowerbed |
-| Repeatable trigger | Warden (flag-guarded) | tall grass |
-| Battle + defeat handling | boar, Warden | slime |
-| `battle.result` branches | both fights | slime fight |
-| Item rewards / `take` | Elder turn-in | potion pickup |
-| Music switching | 5 tracks | 1 track |
-| Ending | `end_game` | `end_game` |
-| Dangerous `exec` + fallback | Oracle | — |
-
----
-
-## Repacking the demos
-
-From the repository root (Python 3, standard library only):
-
-```sh
-# 1. regenerate the WAV music into both source trees (optional; WAVs are committed)
-python tools/gen_music.py
-
-# 2. validate both trees and rebuild the .zip packages
-python tools/pack_game.py games/emberfall games/tutorial
-```
-
-The packer prints a per-file compression summary and writes
-`games/emberfall.zip` and `games/tutorial.zip` next to their sources. Packing is
-deterministic (sorted entries, fixed timestamps, DEFLATE), so rebuilding without
-source changes produces identical archives. As the packer validates strict
-JSON, map shape/legend, references, WAV headers and script syntax, a successful
-pack is a strong signal; still run `--check` on the result because the engine
-has its own validation pass.
-
-Replay the rebuilt packages to confirm the quests still complete:
+The committed end-to-end replay picks Warrior, accepts the quest, finds the
+hidden cache, wins both tactical encounters and returns the shard:
 
 ```powershell
+.\build\glyphforge.exe games\emberfall.zip --replay tests\replay\emberfall_full.txt --trust --seed 7 --saves scratch-saves
+```
+
+The final line is a snapshot. Important fields for 1.1:
+
+```json
+{"state":"title",
+ "last_battle_rounds":4,
+ "last_battle_result":"win",
+ "flags":{"boar_defeated":true,"ember_shard_taken":true,
+          "forest_cache_found":true,"gate_open":true,"intro_seen":true,
+          "lyra_joined":true,"quest_done":true,"quest_started":true,
+          "warden_defeated":true},
+ "progression":{"class":"warrior","skill_points":3,
+                "learned_skills":["slash"],
+                "equipment":{"accessory":"ember_amulet","armor":"ash_cloak",
+                             "weapon":"rusty_sword"}},
+ "party":["lyra"],
+ "profile":{"playthroughs":1,"battles_won":2,"battles_lost":0,
+            "achievements":["ash_walker","boar_slayer","first_steps","warden_felled"]}}
+```
+
+There is also a shorter UI tour replay that demonstrates the class select,
+inventory/equipment (`E`), skill tree (`K`) and achievements (`Y`):
+
+```powershell
+.\build\glyphforge.exe games\emberfall.zip --replay tests\replay\ui_tour_emberfall.txt --seed 7
+```
+
+Add `--frames` to any of these to print the rendered screen after every action;
+that is how every screen quote in this page was captured.
+
+---
+
+# First Steps — the tutorial
+
+`theme` is `light`, with a bright garden palette (dark ink on a cream panel,
+green lawn, warm stone path). The single map teaches one of each core authoring
+feature, and its scripts are commented examples.
+
+## Content
+
+| Kind | Ids |
+| --- | --- |
+| map | `garden` (15×9) |
+| class | `gardener` (HP +5, MP +10, ATK +1, DEF +2, SPD +1; move 3, range 2; starts with `thorn`) |
+| skills | `thorn` (active, enemy single, range 2, power 3, 1 MP), `heal_leaf` (active, self heal 10, 4 MP, cooldown 1, requires `thorn`) |
+| items | `potion` (+25 HP), `wooden_trowel` (weapon +1 ATK, starting and equipped), `sun_hat` (armor +1 DEF) |
+| achievements | `first_steps` (root), `flower_picker`, `slime_whisperer` (children) |
+| enemy | `slime` — HP 12 / ATK 3 / DEF 1 / SPD 3 / move 3 / range 1; AI moves to the nearest party member while `distance > 1`, otherwise attacks |
+| encounter | `slime_pair` — two slimes on a 14×8 open garden grid, flee allowed, escape distance 7 |
+| music | `garden` |
+
+Because the scenario defines a single class, New Game opens directly in the
+garden — there is no class-select screen.
+
+## Lesson flow
+
+1. **Garden (start at 4,6).** `garden_enter.gfs` runs from the map's `on_enter`
+   hook (guarded by `flag.intro_seen`): five narration lines teach movement,
+   mouse click-to-walk, `E`/`K`/`Y` and unlock *First Steps*.
+2. **Guide at (6,4).** Talk to her: she explains the lesson and asks a question
+   with two answers ("I will fight the slimes" / "How does this work?"); both
+   branches lead to the same next step.
+3. **Tall grass trigger at (4,2).** Stepping on it (repeatable, not `once`)
+   starts the **two-slime tactical battle**. The player starts with `thorn`
+   (range 2) and `heal_leaf` learnable, plus the trowel equipped.
+4. **Win, flee or lose.** Winning grants a potion, sets `flag.slime_beaten` and
+   unlocks *Slime Whisperer*; losing heals and lets the player retry; fleeing
+   steps out of the grass.
+5. **Flowerbed pickup at (10,5), `once`.** Finds and equips the `sun_hat` armor
+   and unlocks *Flower Picker*.
+6. **Return to the Guide.** With `flag.slime_beaten` she closes the lesson with
+   the ending screen whose message is:
+
+   ```text
+   Tutorial complete!
+
+   You talked, chose, fought and found.
+
+   Open Emberfall for a longer story.
+   ```
+
+## Headless verification
+
+```powershell
+.\build\glyphforge.exe games\tutorial.zip --replay tests\replay\tutorial_full.txt --seed 3 --saves scratch-saves
+```
+
+Expected final snapshot (important fields):
+
+```json
+{"state":"title",
+ "last_battle_rounds":2,
+ "last_battle_result":"win",
+ "flags":{"intro_seen":true,"slime_beaten":true},
+ "inventory":{"potion":3,"wooden_trowel":1},
+ "progression":{"class":"gardener","skill_points":1,
+                "learned_skills":["thorn"],
+                "equipment":{"weapon":"wooden_trowel"}},
+ "profile":{"playthroughs":1,"battles_won":1,
+            "achievements":["first_steps","slime_whisperer"]}}
+```
+
+The tutorial replay is the shortest full example of the replay format: New Game,
+intro confirms, walk to the Guide, dialogue/choice, walk to the grass, battle
+rounds (three confirms per player turn), post-battle line, walk back, ending.
+
+---
+
+# What the demos demonstrate
+
+| 1.1 feature | Where to look |
+| --- | --- |
+| Colors and palette | both scenarios' `ui.palette`, per-tile `fg`/`bg`, NPC colors; Emberfall is dark ash, the tutorial is a light garden |
+| Custom borders/title art | Emberfall `borders: double`, `map_frame: single`, 5-line ASCII title; tutorial `borders: single` and a 2-line title |
+| Classes + skill tree | Emberfall's class select and 9-skill tree; tutorial's single gardener class and 2 skills |
+| Skill shapes/targets | `cleave` radius, `ember_lance` line, `cinder_cross` cross/tile, `mend` ally, `toughness` passive |
+| Equipment | starting sword/trowel, shop sword, hidden cloak, Warden amulet, sun hat |
+| Achievements | Emberfall's 4-node tree with a hidden node; tutorial's 3-node tree |
+| Party / many-vs-many | Lyra joining before `warden_fight` (3v3) |
+| Tactical AI | boar/warden/wisp rules in Emberfall; slime rules in the tutorial |
+| Flee/defeat handling | both battle scripts branch on `battle.result` |
+| Colored battle screen | both boss fights use `grid`/`range`/`area` palette roles |
+| Mouse | explore any map: hover + click to auto-walk |
+| `random()` / stats | not used by the demos; see [cookbook.md](cookbook.md#11-random-rolls-with-randommin-max) and [progression.md](progression.md) |
+| Dangerous permissions | Emberfall's Oracle `exec` demo |
+| Replay/frames | `tests/replay/*.txt` |
+
+# Repacking and sizes
+
+After editing a source tree, repack with the engine:
+
+```powershell
+.\build\glyphforge.exe --pack games\emberfall
+.\build\glyphforge.exe --pack games\tutorial
 .\build\glyphforge.exe --check games\emberfall.zip
 .\build\glyphforge.exe --check games\tutorial.zip
-.\build\glyphforge.exe games\emberfall.zip --replay tests\replay\emberfall_full.txt --trust --seed 7
-.\build\glyphforge.exe games\tutorial.zip --replay tests\replay\tutorial_full.txt --seed 3
 ```
 
-### Source tree layout
-
-```text
-games/
-  emberfall/
-    game.json                  manifest: 3 maps, 2 items, 2 enemies, 5 tracks, exec permission
-    maps/village.json          start, 5 NPCs, gate trigger, on_enter
-    maps/forest.json           2 exits, boar trigger, cache trigger
-    maps/ruins.json            1 exit, Warden trigger
-    scripts/village_enter.gfs  first-visit intro
-    scripts/elder.gfs          quest accept/decline, turn-in and ending
-    scripts/merchant.gfs       shop
-    scripts/guard.gfs          branching guard dialogue
-    scripts/rowan.gfs          branching villager dialogue
-    scripts/gate_pass.gfs      flag-gated warp
-    scripts/forest_battle.gfs  boar battle + outcomes
-    scripts/forest_cache.gfs   one-time pickup
-    scripts/ruins_boss.gfs     Warden battle + outcomes
-    scripts/oracle.gfs         safe exec demo + fallback
-    music/*.wav                5 loops
-  tutorial/
-    game.json                  manifest: 1 map, 1 item, 1 enemy, 1 track
-    maps/garden.json           start, Guide, 2 triggers, on_enter
-    scripts/garden_enter.gfs   commented intro
-    scripts/guide.gfs          commented dialogue + choice + ending
-    scripts/grass_battle.gfs   commented repeatable battle
-    scripts/flowerbed.gfs      commented one-time pickup
-    music/garden.wav           1 loop
-```
-
-Both `game.json` files and every demo script are commented; they are intended to
-be read alongside [script-reference.md](script-reference.md) and
-[cookbook.md](cookbook.md).
+`--pack` validates the source tree (strict JSON, map rectangles and legends,
+entity placement/references, script compilation, WAV headers, permission
+declarations), writes a deterministic ZIP next to the source directory and
+prints the file count. `--check` validates the packed archive the same way the
+engine does at runtime. The committed archives are roughly 1.3 MiB
+(`emberfall.zip`) and 270 KiB (`tutorial.zip`); the WAV music dominates both.

@@ -6,13 +6,20 @@ setlocal
 if not exist build mkdir build
 
 set CXX=g++
-set FLAGS=-std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -Isrc
+set FLAGS=-std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Isrc
 set SOURCES=src\main.cpp src\app.cpp src\core\*.cpp src\game\*.cpp src\ui\*.cpp
 
 if /I "%1"=="tests" goto tests
 
+echo windres: building engine resources
+windres -Iassets src\resources\glyphforge.rc -O coff -o build\glyphforge_res.o
+if errorlevel 1 (
+    echo Resource build failed.
+    exit /b 1
+)
+
 echo g++: building engine -^> build\glyphforge.exe
-%CXX% %FLAGS% %SOURCES% -o build\glyphforge.exe -lwinmm
+%CXX% %FLAGS% %SOURCES% build\glyphforge_res.o -o build\glyphforge.exe -lwinmm
 if errorlevel 1 (
     echo Build failed.
     exit /b 1

@@ -1,17 +1,23 @@
 # Emberfall end-to-end replay (run with --seed 7 --trust).
 # One action per line; comments and blank lines are ignored.
-# 1-4: new game + intro narration
+# This is a 1.1 replay: it picks the Warrior class, finds the hidden cache,
+# fights two tactical encounters (Ashen Ambush, The Warden) and wins.
+#
+# 1-2: New Game -> class select -> Warrior
+confirm
+confirm
+# 3-6: intro narration: four lines, then the script ends
 confirm
 confirm
 confirm
 confirm
-# 5-8: walk north to the plaza, 9: step beside Elder Maeve
+# 7-11: walk to the plaza and step beside Elder Maeve
 up
 up
 up
 up
 left
-# 10-16: elder dialogue, choice (accept), quest granted
+# 12-18: elder dialogue, choice (accept), quest rewards (7 confirms)
 confirm
 confirm
 confirm
@@ -19,54 +25,109 @@ confirm
 confirm
 confirm
 confirm
-# 17-22: to the north gate; the gate trigger warps to the forest
+# 19-24: to the north gate; the gate trigger warps the party to the forest
 right
 up
 up
 up
 up
 up
-# 23-25: forest trail to the boar ambush
+# 25-28: west along the forest trail to the hidden cache
+left
+left
+left
+left
+# 29-34: north to the ash-root cache (enter trigger fires on the last step)
 up
 up
 up
-# 26-30: boar dialogue/battle (two attacks), victory, aftermath
+up
+up
+up
+# 35: read the cache line and collect the Ash Cloak + hidden achievement
 confirm
+# 36-48: back to the trail and north to the boar ambush
+down
+down
+down
+down
+down
+down
+right
+right
+right
+right
+up
+up
+up
+# 49: encounter intro line, then the tactical battle starts
 confirm
-confirm
-confirm
-confirm
-# 31-39: north to the ruins entrance
-up
-up
-up
-up
-up
-up
-up
-up
-up
-# 40-48: processional way up to the Warden
-up
-up
-up
-up
-up
-up
-up
-up
-up
-# 49-57: Warden dialogue/battle, victory, two aftermath lines
-confirm
-confirm
-confirm
+# 50-55: Ashen Ambush: each round is Enter (skip move), Enter (Attack),
+# Enter (confirm target). Two rounds beat the boar.
 confirm
 confirm
 confirm
 confirm
 confirm
 confirm
-# 58-67: back down to the ruins exit
+# 56: post-battle line ("The trail north is clear now.")
+confirm
+# 57-65: north to the ruins entrance
+up
+up
+up
+up
+up
+up
+up
+up
+up
+# 66-74: up the processional way to the Warden
+up
+up
+up
+up
+up
+up
+up
+up
+up
+# 75-77: Lyra joins; her two lines
+confirm
+confirm
+confirm
+# 78: the Warden's challenge, then the three-versus-three battle starts
+confirm
+# 79-81: round 1, Lyra: skip movement, Attack, confirm target
+confirm
+confirm
+confirm
+# 82-84: round 1, Warrior: skip movement, Attack, confirm target
+confirm
+confirm
+confirm
+# 85-86: the two Cinder Wisps take their turns (they focus Lyra)
+confirm
+confirm
+# 87-89: round 2: the Warrior skips movement and finishes the Warden
+confirm
+confirm
+confirm
+# 90: a Cinder Wisp takes its turn
+confirm
+# 91-93: round 3: the Warrior kills the first wisp
+confirm
+confirm
+confirm
+# 94-96: round 4: the Warrior kills the last wisp; victory
+confirm
+confirm
+confirm
+# 97-99: two aftermath lines plus the last Confirm ends the script
+confirm
+confirm
+confirm
+# 100-109: back down to the ruins exit
 down
 down
 down
@@ -77,7 +138,7 @@ down
 down
 down
 down
-# 68-80: through the forest to the village exit
+# 110-122: south through the whole forest to the village
 down
 down
 down
@@ -91,13 +152,13 @@ down
 down
 down
 down
-# 81-85: to Elder Maeve and face her
+# 123-127: to Elder Maeve and face her
 down
 down
 down
 down
 left
-# 86-89: final dialogue, ending, return to title
+# 128-131: final dialogue, the ending screen, and back to the title
 confirm
 confirm
 confirm

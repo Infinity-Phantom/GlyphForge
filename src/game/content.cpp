@@ -1,4 +1,4 @@
-﻿#include "content.hpp"
+#include "content.hpp"
 
 #include <algorithm>
 #include <array>
@@ -271,6 +271,33 @@ bool is_script_path(std::string_view path) {
            !path.empty();
 }
 
+bool read_string_array(const Obj& obj, std::string_view key,
+                        std::vector<std::string>& out, bool required) {
+    const json::Value* raw = nullptr;
+    if (!obj.get_array(key, raw, required)) {
+        return false;
+    }
+    if (!raw) {
+        return true;
+    }
+    out.clear();
+    for (std::size_t index = 0; index < raw->size(); ++index) {
+        const json::Value& value = (*raw)[index];
+        if (!value.is_string()) {
+            obj.error(std::format("field {} entries must be strings",
+                                  quote_text(key)));
+            return false;
+        }
+        if (value.as_string().empty()) {
+            obj.error(std::format("field {} entries must not be empty",
+                                  quote_text(key)));
+            return false;
+        }
+        out.emplace_back(value.as_string());
+    }
+    return true;
+}
+
 bool load_manifest(const json::Value& root, Manifest& manifest, Errors& errors) {
     constexpr std::string_view kFile = "game.json";
     if (!root.is_object()) {
@@ -279,18 +306,16 @@ bool load_manifest(const json::Value& root, Manifest& manifest, Errors& errors) 
     }
     Obj obj(root, std::string(kFile), "", errors);
     obj.allow({"format", "id", "title", "subtitle", "author", "version",
-               "description", "theme", "start", "player", "items", "enemies",
-               "music", "permissions", "credits"});
+               "description", "language", "theme", "start", "player", "items",
+               "enemies", "skills", "classes", "achievements", "actors",
+               "party", "encounters", "music", "ui", "permissions",
+               "credits"});
 
     std::optional<int> format;
     if (!obj.get_optional_int("format", format, 1, 1)) {
         return false;
     }
     manifest.format = format.value_or(1);
-    if (manifest.format != 1) {
-        obj.error("unsupported format version (expected 1)");
-        return false;
-    }
 
     if (!obj.get_string("id", manifest.id, true) ||
         !obj.get_string("title", manifest.title, true) ||
@@ -298,6 +323,7 @@ bool load_manifest(const json::Value& root, Manifest& manifest, Errors& errors) 
         !obj.get_string("author", manifest.author, false) ||
         !obj.get_string("version", manifest.version, false) ||
         !obj.get_string("description", manifest.description, false) ||
+        !obj.get_string("language", manifest.language, false) ||
         !obj.get_string("theme", manifest.theme, false, "dark") ||
         !obj.get_string("credits", manifest.credits, false)) {
         return false;
@@ -310,6 +336,9 @@ bool load_manifest(const json::Value& root, Manifest& manifest, Errors& errors) 
     }
     if (manifest.theme != "dark" && manifest.theme != "light") {
         obj.error("field \"theme\" must be \"dark\" or \"light\"");
+    }
+    if (manifest.language.size() > 16) {
+        obj.error("field \"language\" is too long");
     }
 
     // start
@@ -344,7 +373,8 @@ bool load_manifest(const json::Value& root, Manifest& manifest, Errors& errors) 
     }
     Obj player(*player_raw, std::string(kFile), "player", errors);
     player.allow({"name", "glyph", "level", "hp", "mp", "atk", "def", "gold",
-                  "xp", "items"});
+                  "xp", "speed", "class", "skills", "equipment",
+                  "skill_points", "items"});
     auto& p = manifest.player;
     if (!player.get_string("name", p.name, true) ||
         !player.get_string("glyph", p.glyph, false, "@") ||
@@ -354,7 +384,10 @@ bool load_manifest(const json::Value& root, Manifest& manifest, Errors& errors) 
         !player.get_int("atk", p.atk, true, 0, 9999) ||
         !player.get_int("def", p.def, true, 0, 9999) ||
         !player.get_int("gold", p.gold, false, 0, 9999999) ||
-        !player.get_int("xp", p.xp, false, 0, 9999999)) {
+        !player.get_int("xp", p.xp, false, 0, 9999999) ||
+        !player.get_int("speed", p.speed, false, 0, 999) ||
+        !player.get_string("class", p.class_id, false) ||
+        !player.get_int("skill_points", p.skill_points, false, 0, 9999)) {
         return false;
     }
     if (p.name.empty()) {
@@ -362,6 +395,32 @@ bool load_manifest(const json::Value& root, Manifest& manifest, Errors& errors) 
     }
     if (!is_one_cell_glyph(p.glyph)) {
         player.error("field \"glyph\" must be exactly one terminal cell wide");
+    }
+    if (!p.class_id.empty() && !is_slug(p.class_id)) {
+        player.error("field \"class\" must be a class slug");
+    }
+    if (!read_string_array(player, "skills", p.skills, false)) {
+        return false;
+    }
+    const json::Value* equipment_raw = nullptr;
+    if (!player.get_object("equipment", equipment_raw, false)) {
+        return false;
+    }
+    if (equipment_raw) {
+        for (const auto& [slot, value] : equipment_raw->object_items()) {
+            if (!parse_equip_slot(slot)) {
+                player.error(std::format(
+                    "unknown equipment slot {} (use weapon, armor, accessory)",
+                    quote_text(slot)));
+                continue;
+            }
+            if (!value.is_string() || value.as_string().empty()) {
+                player.error(std::format(
+                    "equipment slot {} must name an item", quote_text(slot)));
+                continue;
+            }
+            p.starting_equipment.emplace(slot, std::string(value.as_string()));
+        }
     }
     const json::Value* items_obj = nullptr;
     if (!player.get_object("items", items_obj, false)) {
@@ -371,11 +430,13 @@ bool load_manifest(const json::Value& root, Manifest& manifest, Errors& errors) 
         for (const auto& [item_id, count_value] : items_obj->object_items()) {
             if (!count_value.is_number() || count_value.as_number() < 1 ||
                 std::floor(count_value.as_number()) != count_value.as_number()) {
-                player.error(std::format(
-                    "starting item {} must have a positive count", quote_text(item_id)));
+                player.error(
+                    std::format("starting item {} must have a positive count",
+                                quote_text(item_id)));
                 continue;
             }
-            p.items.emplace_back(item_id, static_cast<int>(count_value.as_number()));
+            p.items.emplace_back(item_id,
+                                 static_cast<int>(count_value.as_number()));
         }
     }
 
@@ -394,17 +455,25 @@ bool load_manifest(const json::Value& root, Manifest& manifest, Errors& errors) 
                 item.error("must be an object");
                 continue;
             }
-            item.allow({"id", "name", "glyph", "description", "price", "kind",
-                        "amount"});
+            item.allow({"id", "name", "glyph", "color", "description",
+                        "price", "kind", "amount", "bonus_hp", "bonus_mp",
+                        "bonus_atk", "bonus_def", "bonus_speed", "skills"});
             ItemDef def;
             std::string kind_text;
             if (!item.get_string("id", def.id, true) ||
                 !item.get_string("name", def.name, true) ||
                 !item.get_string("glyph", def.glyph, false, "!") ||
+                !item.get_string("color", def.color, false) ||
                 !item.get_string("description", def.description, false) ||
                 !item.get_int("price", def.price, false, 0, 9999999) ||
                 !item.get_string("kind", kind_text, false, "key") ||
-                !item.get_int("amount", def.amount, false, 0, 9999)) {
+                !item.get_int("amount", def.amount, false, 0, 9999) ||
+                !item.get_int("bonus_hp", def.bonus_hp, false, -999, 9999) ||
+                !item.get_int("bonus_mp", def.bonus_mp, false, -999, 9999) ||
+                !item.get_int("bonus_atk", def.bonus_atk, false, -999, 9999) ||
+                !item.get_int("bonus_def", def.bonus_def, false, -999, 9999) ||
+                !item.get_int("bonus_speed", def.bonus_speed, false, -99,
+                              999)) {
                 continue;
             }
             if (!is_slug(def.id)) {
@@ -412,27 +481,33 @@ bool load_manifest(const json::Value& root, Manifest& manifest, Errors& errors) 
                 continue;
             }
             if (!item_ids.insert(def.id).second) {
-                item.error(std::format("duplicate item id {}", quote_text(def.id)));
+                item.error(
+                    std::format("duplicate item id {}", quote_text(def.id)));
                 continue;
             }
             if (def.name.empty()) {
                 item.error("field \"name\" must not be empty");
             }
             if (!is_one_cell_glyph(def.glyph)) {
-                item.error("field \"glyph\" must be exactly one terminal cell wide");
+                item.error(
+                    "field \"glyph\" must be exactly one terminal cell wide");
             }
-            if (kind_text == "heal") {
-                def.kind = ItemDef::Kind::Heal;
-            } else if (kind_text == "mana") {
-                def.kind = ItemDef::Kind::Mana;
-            } else if (kind_text == "key") {
-                def.kind = ItemDef::Kind::Key;
-            } else {
-                item.error("field \"kind\" must be heal, mana or key");
+            if (!def.color.empty() && !is_hex_color(def.color)) {
+                item.error("field \"color\" must be a #rrggbb colour");
+            }
+            const auto kind = parse_item_kind(kind_text);
+            if (!kind) {
+                item.error("field \"kind\" must be heal, mana, key, weapon, "
+                           "armor or accessory");
                 continue;
             }
-            if (def.kind != ItemDef::Kind::Key && def.amount < 1) {
+            def.kind = *kind;
+            if ((def.kind == ItemKind::Heal || def.kind == ItemKind::Mana) &&
+                def.amount < 1) {
                 item.error("heal/mana items need a positive \"amount\"");
+            }
+            if (!read_string_array(item, "skills", def.skills, false)) {
+                continue;
             }
             manifest.items.push_back(std::move(def));
         }
@@ -453,15 +528,21 @@ bool load_manifest(const json::Value& root, Manifest& manifest, Errors& errors) 
                 enemy.error("must be an object");
                 continue;
             }
-            enemy.allow({"id", "name", "glyph", "hp", "atk", "def", "xp",
-                         "gold", "drops"});
+            enemy.allow({"id", "name", "glyph", "color", "hp", "mp", "atk",
+                         "def", "speed", "move", "range", "xp", "gold",
+                         "skills", "ai", "drops"});
             EnemyDef def;
             if (!enemy.get_string("id", def.id, true) ||
                 !enemy.get_string("name", def.name, true) ||
                 !enemy.get_string("glyph", def.glyph, false, "?") ||
+                !enemy.get_string("color", def.color, false) ||
                 !enemy.get_int("hp", def.hp, true, 1, 999999) ||
+                !enemy.get_int("mp", def.mp, false, 0, 9999) ||
                 !enemy.get_int("atk", def.atk, true, 0, 99999) ||
                 !enemy.get_int("def", def.def, true, 0, 99999) ||
+                !enemy.get_int("speed", def.speed, false, 0, 999) ||
+                !enemy.get_int("move", def.move, false, 0, 20) ||
+                !enemy.get_int("range", def.range, false, 1, 20) ||
                 !enemy.get_int("xp", def.xp, false, 0, 9999999) ||
                 !enemy.get_int("gold", def.gold, false, 0, 9999999)) {
                 continue;
@@ -471,14 +552,67 @@ bool load_manifest(const json::Value& root, Manifest& manifest, Errors& errors) 
                 continue;
             }
             if (!enemy_ids.insert(def.id).second) {
-                enemy.error(std::format("duplicate enemy id {}", quote_text(def.id)));
+                enemy.error(
+                    std::format("duplicate enemy id {}", quote_text(def.id)));
                 continue;
             }
             if (def.name.empty()) {
                 enemy.error("field \"name\" must not be empty");
             }
             if (!is_one_cell_glyph(def.glyph)) {
-                enemy.error("field \"glyph\" must be exactly one terminal cell wide");
+                enemy.error(
+                    "field \"glyph\" must be exactly one terminal cell wide");
+            }
+            if (!def.color.empty() && !is_hex_color(def.color)) {
+                enemy.error("field \"color\" must be a #rrggbb colour");
+            }
+            if (!read_string_array(enemy, "skills", def.skills, false)) {
+                continue;
+            }
+            const json::Value* ai_raw = nullptr;
+            if (!enemy.get_array("ai", ai_raw, false)) {
+                continue;
+            }
+            if (ai_raw) {
+                for (std::size_t rule_index = 0; rule_index < ai_raw->size();
+                     ++rule_index) {
+                    Obj rule((*ai_raw)[rule_index], std::string(kFile),
+                             std::format("enemies[{}].ai[{}]", index,
+                                         rule_index),
+                             errors);
+                    if (!rule.valid()) {
+                        rule.error("must be an object");
+                        continue;
+                    }
+                    rule.allow({"when", "action", "target", "skill",
+                                "priority"});
+                    AiRule parsed;
+                    if (!rule.get_string("when", parsed.when, false) ||
+                        !rule.get_string("action", parsed.action, true) ||
+                        !rule.get_string("target", parsed.target, false,
+                                         "nearest") ||
+                        !rule.get_string("skill", parsed.skill, false) ||
+                        !rule.get_int("priority", parsed.priority, false,
+                                      -999, 999)) {
+                        continue;
+                    }
+                    if (parsed.action != "attack" && parsed.action != "skill" &&
+                        parsed.action != "move" && parsed.action != "flee" &&
+                        parsed.action != "wait") {
+                        rule.error("field \"action\" must be attack, skill, "
+                                   "move, flee or wait");
+                        continue;
+                    }
+                    if (parsed.target != "nearest" &&
+                        parsed.target != "weakest" &&
+                        parsed.target != "random" &&
+                        parsed.target != "self") {
+                        rule.error("field \"target\" must be nearest, weakest, "
+                                   "random or self");
+                        continue;
+                    }
+                    def.ai.push_back(std::move(parsed));
+                }
             }
             const json::Value* drops_raw = nullptr;
             if (!enemy.get_array("drops", drops_raw, false)) {
@@ -512,6 +646,365 @@ bool load_manifest(const json::Value& root, Manifest& manifest, Errors& errors) 
         }
     }
 
+    // skills
+    const json::Value* skills_raw = nullptr;
+    if (!obj.get_array("skills", skills_raw, false)) {
+        return false;
+    }
+    std::set<std::string, std::less<>> skill_ids;
+    if (skills_raw) {
+        for (std::size_t index = 0; index < skills_raw->size(); ++index) {
+            Obj skill((*skills_raw)[index], std::string(kFile),
+                      std::format("skills[{}]", index), errors);
+            if (!skill.valid()) {
+                skill.error("must be an object");
+                continue;
+            }
+            skill.allow({"id", "name", "glyph", "color", "description",
+                         "kind", "target", "shape", "range", "area", "power",
+                         "mp", "cooldown", "level", "cost", "requires",
+                         "bonus_hp", "bonus_mp", "bonus_atk", "bonus_def",
+                         "bonus_speed"});
+            SkillDef def;
+            std::string kind_text;
+            std::string target_text;
+            std::string shape_text;
+            if (!skill.get_string("id", def.id, true) ||
+                !skill.get_string("name", def.name, true) ||
+                !skill.get_string("glyph", def.glyph, false, "*") ||
+                !skill.get_string("color", def.color, false) ||
+                !skill.get_string("description", def.description, false) ||
+                !skill.get_string("kind", kind_text, false, "active") ||
+                !skill.get_string("target", target_text, false, "enemy") ||
+                !skill.get_string("shape", shape_text, false, "single") ||
+                !skill.get_int("range", def.range, false, 1, 20) ||
+                !skill.get_int("area", def.area, false, 0, 5) ||
+                !skill.get_int("power", def.power, false, -999, 9999) ||
+                !skill.get_int("mp", def.mp, false, 0, 9999) ||
+                !skill.get_int("cooldown", def.cooldown, false, 0, 99) ||
+                !skill.get_int("level", def.level, false, 1, 99) ||
+                !skill.get_int("cost", def.cost, false, 1, 99) ||
+                !skill.get_int("bonus_hp", def.bonus_hp, false, -999, 9999) ||
+                !skill.get_int("bonus_mp", def.bonus_mp, false, -999, 9999) ||
+                !skill.get_int("bonus_atk", def.bonus_atk, false, -999,
+                               9999) ||
+                !skill.get_int("bonus_def", def.bonus_def, false, -999,
+                               9999) ||
+                !skill.get_int("bonus_speed", def.bonus_speed, false, -99,
+                               999)) {
+                continue;
+            }
+            if (!is_slug(def.id)) {
+                skill.error("field \"id\" must be a slug");
+                continue;
+            }
+            if (!skill_ids.insert(def.id).second) {
+                skill.error(
+                    std::format("duplicate skill id {}", quote_text(def.id)));
+                continue;
+            }
+            if (def.name.empty()) {
+                skill.error("field \"name\" must not be empty");
+            }
+            if (!is_one_cell_glyph(def.glyph)) {
+                skill.error(
+                    "field \"glyph\" must be exactly one terminal cell wide");
+            }
+            if (!def.color.empty() && !is_hex_color(def.color)) {
+                skill.error("field \"color\" must be a #rrggbb colour");
+            }
+            if (kind_text == "active") {
+                def.kind = SkillDef::Kind::Active;
+            } else if (kind_text == "passive") {
+                def.kind = SkillDef::Kind::Passive;
+            } else {
+                skill.error("field \"kind\" must be active or passive");
+                continue;
+            }
+            if (target_text == "enemy") {
+                def.target = SkillDef::Target::Enemy;
+            } else if (target_text == "ally") {
+                def.target = SkillDef::Target::Ally;
+            } else if (target_text == "self") {
+                def.target = SkillDef::Target::Self;
+            } else if (target_text == "tile") {
+                def.target = SkillDef::Target::Tile;
+            } else {
+                skill.error(
+                    "field \"target\" must be enemy, ally, self or tile");
+                continue;
+            }
+            if (shape_text == "single") {
+                def.shape = SkillDef::Shape::Single;
+            } else if (shape_text == "radius") {
+                def.shape = SkillDef::Shape::Radius;
+            } else if (shape_text == "line") {
+                def.shape = SkillDef::Shape::Line;
+            } else if (shape_text == "cross") {
+                def.shape = SkillDef::Shape::Cross;
+            } else {
+                skill.error(
+                    "field \"shape\" must be single, radius, line or cross");
+                continue;
+            }
+            if (!read_string_array(skill, "requires", def.prerequisites, false)) {
+                continue;
+            }
+            manifest.skills.push_back(std::move(def));
+        }
+    }
+
+    // classes
+    const json::Value* classes_raw = nullptr;
+    if (!obj.get_array("classes", classes_raw, false)) {
+        return false;
+    }
+    std::set<std::string, std::less<>> class_ids;
+    if (classes_raw) {
+        for (std::size_t index = 0; index < classes_raw->size(); ++index) {
+            Obj cls((*classes_raw)[index], std::string(kFile),
+                    std::format("classes[{}]", index), errors);
+            if (!cls.valid()) {
+                cls.error("must be an object");
+                continue;
+            }
+            cls.allow({"id", "name", "glyph", "color", "description",
+                       "bonus_hp", "bonus_mp", "bonus_atk", "bonus_def",
+                       "bonus_speed", "growth_hp", "growth_mp", "growth_atk",
+                       "growth_def", "growth_speed", "move", "range",
+                       "skills"});
+            ClassDef def;
+            if (!cls.get_string("id", def.id, true) ||
+                !cls.get_string("name", def.name, true) ||
+                !cls.get_string("glyph", def.glyph, false, "?") ||
+                !cls.get_string("color", def.color, false) ||
+                !cls.get_string("description", def.description, false) ||
+                !cls.get_int("bonus_hp", def.bonus_hp, false, -999, 9999) ||
+                !cls.get_int("bonus_mp", def.bonus_mp, false, -999, 9999) ||
+                !cls.get_int("bonus_atk", def.bonus_atk, false, -999, 9999) ||
+                !cls.get_int("bonus_def", def.bonus_def, false, -999, 9999) ||
+                !cls.get_int("bonus_speed", def.bonus_speed, false, -99,
+                             999) ||
+                !cls.get_int("growth_hp", def.growth_hp, false, 0, 999) ||
+                !cls.get_int("growth_mp", def.growth_mp, false, 0, 999) ||
+                !cls.get_int("growth_atk", def.growth_atk, false, 0, 999) ||
+                !cls.get_int("growth_def", def.growth_def, false, 0, 999) ||
+                !cls.get_int("growth_speed", def.growth_speed, false, 0, 99) ||
+                !cls.get_int("move", def.move, false, 1, 20) ||
+                !cls.get_int("range", def.range, false, 1, 20)) {
+                continue;
+            }
+            if (!is_slug(def.id)) {
+                cls.error("field \"id\" must be a slug");
+                continue;
+            }
+            if (!class_ids.insert(def.id).second) {
+                cls.error(
+                    std::format("duplicate class id {}", quote_text(def.id)));
+                continue;
+            }
+            if (def.name.empty()) {
+                cls.error("field \"name\" must not be empty");
+            }
+            if (!is_one_cell_glyph(def.glyph)) {
+                cls.error(
+                    "field \"glyph\" must be exactly one terminal cell wide");
+            }
+            if (!def.color.empty() && !is_hex_color(def.color)) {
+                cls.error("field \"color\" must be a #rrggbb colour");
+            }
+            if (!read_string_array(cls, "skills", def.skills, false)) {
+                continue;
+            }
+            manifest.classes.push_back(std::move(def));
+        }
+    }
+
+    // achievements
+    const json::Value* achievements_raw = nullptr;
+    if (!obj.get_array("achievements", achievements_raw, false)) {
+        return false;
+    }
+    std::set<std::string, std::less<>> achievement_ids;
+    if (achievements_raw) {
+        for (std::size_t index = 0; index < achievements_raw->size(); ++index) {
+            Obj achievement((*achievements_raw)[index], std::string(kFile),
+                            std::format("achievements[{}]", index), errors);
+            if (!achievement.valid()) {
+                achievement.error("must be an object");
+                continue;
+            }
+            achievement.allow({"id", "name", "glyph", "color", "description",
+                               "parent", "hidden"});
+            AchievementDef def;
+            if (!achievement.get_string("id", def.id, true) ||
+                !achievement.get_string("name", def.name, true) ||
+                !achievement.get_string("glyph", def.glyph, false, "*") ||
+                !achievement.get_string("color", def.color, false) ||
+                !achievement.get_string("description", def.description,
+                                        false) ||
+                !achievement.get_string("parent", def.parent, false) ||
+                !achievement.get_bool("hidden", def.hidden, false, false)) {
+                continue;
+            }
+            if (!is_slug(def.id)) {
+                achievement.error("field \"id\" must be a slug");
+                continue;
+            }
+            if (!achievement_ids.insert(def.id).second) {
+                achievement.error(std::format(
+                    "duplicate achievement id {}", quote_text(def.id)));
+                continue;
+            }
+            if (def.name.empty()) {
+                achievement.error("field \"name\" must not be empty");
+            }
+            if (!is_one_cell_glyph(def.glyph)) {
+                achievement.error(
+                    "field \"glyph\" must be exactly one terminal cell wide");
+            }
+            if (!def.color.empty() && !is_hex_color(def.color)) {
+                achievement.error("field \"color\" must be a #rrggbb colour");
+            }
+            if (!def.parent.empty() && !is_slug(def.parent)) {
+                achievement.error("field \"parent\" must be an achievement id");
+            }
+            manifest.achievements.push_back(std::move(def));
+        }
+    }
+
+    // actors
+    const json::Value* actors_raw = nullptr;
+    if (!obj.get_array("actors", actors_raw, false)) {
+        return false;
+    }
+    std::set<std::string, std::less<>> actor_ids;
+    if (actors_raw) {
+        for (std::size_t index = 0; index < actors_raw->size(); ++index) {
+            Obj actor((*actors_raw)[index], std::string(kFile),
+                      std::format("actors[{}]", index), errors);
+            if (!actor.valid()) {
+                actor.error("must be an object");
+                continue;
+            }
+            actor.allow({"id", "name", "glyph", "color", "class",
+                         "description", "level", "hp", "mp", "atk", "def",
+                         "speed", "skills"});
+            ActorDef def;
+            if (!actor.get_string("id", def.id, true) ||
+                !actor.get_string("name", def.name, true) ||
+                !actor.get_string("glyph", def.glyph, false, "?") ||
+                !actor.get_string("color", def.color, false) ||
+                !actor.get_string("class", def.class_id, false) ||
+                !actor.get_string("description", def.description, false) ||
+                !actor.get_int("level", def.level, false, 1, 99) ||
+                !actor.get_int("hp", def.hp, false, 1, 9999) ||
+                !actor.get_int("mp", def.mp, false, 0, 9999) ||
+                !actor.get_int("atk", def.atk, false, 0, 9999) ||
+                !actor.get_int("def", def.def, false, 0, 9999) ||
+                !actor.get_int("speed", def.speed, false, 0, 999) ||
+                !read_string_array(actor, "skills", def.skills, false)) {
+                continue;
+            }
+            if (!is_slug(def.id)) {
+                actor.error("field \"id\" must be a slug");
+                continue;
+            }
+            if (!actor_ids.insert(def.id).second) {
+                actor.error(
+                    std::format("duplicate actor id {}", quote_text(def.id)));
+                continue;
+            }
+            if (def.name.empty()) {
+                actor.error("field \"name\" must not be empty");
+            }
+            if (!is_one_cell_glyph(def.glyph)) {
+                actor.error(
+                    "field \"glyph\" must be exactly one terminal cell wide");
+            }
+            if (!def.color.empty() && !is_hex_color(def.color)) {
+                actor.error("field \"color\" must be a #rrggbb colour");
+            }
+            if (!def.class_id.empty() && !is_slug(def.class_id)) {
+                actor.error("field \"class\" must be a class slug");
+            }
+            manifest.actors.push_back(std::move(def));
+        }
+    }
+
+    // party
+    const json::Value* party_raw = nullptr;
+    if (!obj.get_array("party", party_raw, false)) {
+        return false;
+    }
+    if (party_raw && !read_string_array(obj, "party", manifest.party, false)) {
+        return false;
+    }
+
+    // encounters
+    const json::Value* encounters_raw = nullptr;
+    if (!obj.get_array("encounters", encounters_raw, false)) {
+        return false;
+    }
+    std::set<std::string, std::less<>> encounter_ids;
+    if (encounters_raw) {
+        for (std::size_t index = 0; index < encounters_raw->size(); ++index) {
+            Obj encounter((*encounters_raw)[index], std::string(kFile),
+                          std::format("encounters[{}]", index), errors);
+            if (!encounter.valid()) {
+                encounter.error("must be an object");
+                continue;
+            }
+            encounter.allow({"id", "name", "music", "enemies", "allies",
+                             "can_flee", "escape_distance", "terrain"});
+            EncounterDef def;
+            if (!encounter.get_string("id", def.id, true) ||
+                !encounter.get_string("name", def.name, false) ||
+                !encounter.get_string("music", def.music, false) ||
+                !encounter.get_bool("can_flee", def.can_flee, false, true) ||
+                !encounter.get_int("escape_distance", def.escape_distance,
+                                   false, 1, 30) ||
+                !read_string_array(encounter, "enemies", def.enemies, true) ||
+                !read_string_array(encounter, "allies", def.allies, false) ||
+                !read_string_array(encounter, "terrain", def.terrain, false)) {
+                continue;
+            }
+            if (!is_slug(def.id)) {
+                encounter.error("field \"id\" must be a slug");
+                continue;
+            }
+            if (!encounter_ids.insert(def.id).second) {
+                encounter.error(std::format(
+                    "duplicate encounter id {}", quote_text(def.id)));
+                continue;
+            }
+            if (def.enemies.empty()) {
+                encounter.error("field \"enemies\" must list at least one enemy");
+            }
+            if (!def.terrain.empty()) {
+                const std::size_t width = def.terrain.front().size();
+                if (width == 0 || width > 30 || def.terrain.size() > 14) {
+                    encounter.error(
+                        "field \"terrain\" must be at most 30x14 cells");
+                }
+                for (std::size_t row = 0; row < def.terrain.size(); ++row) {
+                    if (def.terrain[row].size() != width) {
+                        encounter.error(std::format(
+                            "terrain row {} has an inconsistent width", row));
+                    }
+                    for (const char ch : def.terrain[row]) {
+                        if (ch != '#' && ch != '.') {
+                            encounter.error(
+                                "terrain may only contain '#' and '.'");
+                            break;
+                        }
+                    }
+                }
+            }
+            manifest.encounters.push_back(std::move(def));
+        }
+    }
+
     // music table
     const json::Value* music_raw = nullptr;
     if (!obj.get_object("music", music_raw, false)) {
@@ -520,7 +1013,8 @@ bool load_manifest(const json::Value& root, Manifest& manifest, Errors& errors) 
     if (music_raw) {
         for (const auto& [name, path_value] : music_raw->object_items()) {
             if (!is_slug(name)) {
-                obj.error(std::format("music name {} must be a slug", quote_text(name)));
+                obj.error(
+                    std::format("music name {} must be a slug", quote_text(name)));
                 continue;
             }
             if (!path_value.is_string()) {
@@ -530,10 +1024,97 @@ bool load_manifest(const json::Value& root, Manifest& manifest, Errors& errors) 
             }
             MusicDef def{name, std::string(path_value.as_string())};
             if (def.path.empty()) {
-                obj.error(std::format("music {} has an empty path", quote_text(name)));
+                obj.error(
+                    std::format("music {} has an empty path", quote_text(name)));
                 continue;
             }
             manifest.music.push_back(std::move(def));
+        }
+    }
+
+    // UI customization
+    const json::Value* ui_raw = nullptr;
+    if (!obj.get_object("ui", ui_raw, false)) {
+        return false;
+    }
+    if (ui_raw) {
+        Obj ui(*ui_raw, std::string(kFile), "ui", errors);
+        ui.allow({"borders", "map_frame", "dialogue_position", "show_hud",
+                  "show_hints", "show_playtime", "cursor_glyph", "title_art",
+                  "palette"});
+        auto& config = manifest.ui;
+        if (!ui.get_string("borders", config.borders, false, "single") ||
+            !ui.get_string("map_frame", config.map_frame, false, "none") ||
+            !ui.get_string("dialogue_position", config.dialogue_position,
+                           false, "bottom") ||
+            !ui.get_bool("show_hud", config.show_hud, false, true) ||
+            !ui.get_bool("show_hints", config.show_hints, false, true) ||
+            !ui.get_bool("show_playtime", config.show_playtime, false, true) ||
+            !ui.get_string("cursor_glyph", config.cursor_glyph, false, "+")) {
+            return false;
+        }
+        if (config.borders != "single" && config.borders != "double" &&
+            config.borders != "none") {
+            ui.error("field \"borders\" must be single, double or none");
+        }
+        if (config.map_frame != "none" && config.map_frame != "single" &&
+            config.map_frame != "double") {
+            ui.error("field \"map_frame\" must be none, single or double");
+        }
+        if (config.dialogue_position != "bottom" &&
+            config.dialogue_position != "top") {
+            ui.error(
+                "field \"dialogue_position\" must be bottom or top");
+        }
+        if (!is_one_cell_glyph(config.cursor_glyph)) {
+            ui.error(
+                "field \"cursor_glyph\" must be exactly one terminal cell wide");
+        }
+        const json::Value* palette_raw = nullptr;
+        if (!ui.get_object("palette", palette_raw, false)) {
+            return false;
+        }
+        if (palette_raw) {
+            static constexpr std::string_view kRoles[] = {
+                "text",    "dim",     "border",  "panel",   "title",
+                "accent",  "player",  "npc",     "enemy",   "item",
+                "hp",      "mp",      "gold",    "damage",  "heal",
+                "dialogue", "speaker", "toast",  "cursor",  "map_bg",
+                "range",   "area",    "grid"};
+            for (const auto& [role, value] : palette_raw->object_items()) {
+                bool known = false;
+                for (const auto candidate : kRoles) {
+                    if (role == candidate) {
+                        known = true;
+                        break;
+                    }
+                }
+                if (!known) {
+                    ui.error(std::format("unknown ui palette role {}",
+                                         quote_text(role)));
+                    continue;
+                }
+                if (!value.is_string() ||
+                    !is_hex_color(value.as_string())) {
+                    ui.error(std::format(
+                        "ui palette role {} must be a #rrggbb colour",
+                        quote_text(role)));
+                    continue;
+                }
+                config.palette.emplace(role, std::string(value.as_string()));
+            }
+        }
+        if (!read_string_array(ui, "title_art", config.title_art, false)) {
+            return false;
+        }
+        if (config.title_art.size() > 12) {
+            ui.error("field \"title_art\" supports at most 12 lines");
+        }
+        for (const auto& line : config.title_art) {
+            if (line.size() > 160) {
+                ui.error("title_art lines are limited to 160 bytes");
+                break;
+            }
         }
     }
 
@@ -566,6 +1147,7 @@ bool load_manifest(const json::Value& root, Manifest& manifest, Errors& errors) 
 
     return true;
 }
+
 
 std::optional<MapDef> load_map(const json::Value& root, std::string stem,
                                const std::string& file, Errors& errors) {
@@ -629,12 +1211,20 @@ std::optional<MapDef> load_map(const json::Value& root, std::string stem,
             entry.error("must be an object");
             continue;
         }
-        entry.allow({"glyph", "solid", "name"});
+        entry.allow({"glyph", "solid", "name", "fg", "bg"});
         TileDef tile;
         if (!entry.get_string("glyph", tile.glyph, false, key) ||
             !entry.get_bool("solid", tile.solid, false, false) ||
-            !entry.get_string("name", tile.name, false)) {
+            !entry.get_string("name", tile.name, false) ||
+            !entry.get_string("fg", tile.fg, false) ||
+            !entry.get_string("bg", tile.bg, false)) {
             continue;
+        }
+        if (!tile.fg.empty() && !is_hex_color(tile.fg)) {
+            entry.error("field \"fg\" must be a #rrggbb colour");
+        }
+        if (!tile.bg.empty() && !is_hex_color(tile.bg)) {
+            entry.error("field \"bg\" must be a #rrggbb colour");
         }
         if (!is_one_cell_glyph(tile.glyph)) {
             entry.error("field \"glyph\" must be exactly one terminal cell wide");
@@ -773,19 +1363,23 @@ std::optional<MapDef> load_map(const json::Value& root, std::string stem,
                 npc.error("must be an object");
                 continue;
             }
-            npc.allow({"id", "name", "glyph", "x", "y", "facing", "solid",
-                       "script"});
+            npc.allow({"id", "name", "glyph", "color", "x", "y", "facing",
+                       "solid", "script"});
             NpcDef def;
             std::string facing_text;
             if (!npc.get_string("id", def.id, true) ||
                 !npc.get_string("name", def.name, true) ||
                 !npc.get_string("glyph", def.glyph, false, "?") ||
+                !npc.get_string("color", def.color, false) ||
                 !npc.get_int("x", def.x, true, 0, 255) ||
                 !npc.get_int("y", def.y, true, 0, 255) ||
                 !npc.get_string("facing", facing_text, false, "down") ||
                 !npc.get_bool("solid", def.solid, false, true) ||
                 !npc.get_string("script", def.script, false)) {
                 continue;
+            }
+            if (!def.color.empty() && !is_hex_color(def.color)) {
+                npc.error("field \"color\" must be a #rrggbb colour");
             }
             if (!is_slug(def.id)) {
                 npc.error("field \"id\" must be a slug");
@@ -1343,6 +1937,134 @@ std::expected<Package, std::string> Package::load_bytes(
         }
     }
 
+    // Cross references: equipment, skills, classes, actors, party, encounters,
+    // achievements and battle AI skills.
+    auto require_skill = [&](std::string_view owner, std::string_view skill) {
+        if (!package.find_skill(skill)) {
+            errors.add("game.json",
+                       std::format("{} references unknown skill {}",
+                                   owner, quote_text(skill)));
+        }
+    };
+    auto require_class = [&](std::string_view owner, std::string_view cls) {
+        if (!cls.empty() && !package.find_class(cls)) {
+            errors.add("game.json",
+                       std::format("{} references unknown class {}",
+                                   owner, quote_text(cls)));
+        }
+    };
+    auto require_actor = [&](std::string_view owner, std::string_view actor) {
+        if (!package.find_actor(actor)) {
+            errors.add("game.json",
+                       std::format("{} references unknown actor {}",
+                                   owner, quote_text(actor)));
+        }
+    };
+
+    for (const auto& [slot, item_id] :
+         package.manifest_.player.starting_equipment) {
+        const ItemDef* item = package.find_item(item_id);
+        if (!item) {
+            errors.add("game.json",
+                       std::format("starting equipment {} references unknown "
+                                   "item {}",
+                                   quote_text(slot), quote_text(item_id)));
+            continue;
+        }
+        const auto item_slot = item->slot();
+        if (!item_slot || std::string(equip_slot_name(*item_slot)) != slot) {
+            errors.add("game.json",
+                       std::format("starting equipment {} must be a {} item",
+                                   quote_text(slot), quote_text(slot)));
+        }
+    }
+    require_class("player", package.manifest_.player.class_id);
+    for (const auto& skill : package.manifest_.player.skills) {
+        require_skill("player", skill);
+    }
+    for (const auto& item : package.manifest_.items) {
+        for (const auto& skill : item.skills) {
+            require_skill(std::format("item {}", quote_text(item.id)), skill);
+        }
+        if (item.is_equipment() && item.amount > 0) {
+            errors.add("game.json",
+                       std::format("equipment item {} cannot have an \"amount\"",
+                                   quote_text(item.id)));
+        }
+    }
+    for (const auto& skill : package.manifest_.skills) {
+        for (const auto& requirement : skill.prerequisites) {
+            require_skill(std::format("skill {}", quote_text(skill.id)),
+                          requirement);
+        }
+    }
+    for (const auto& cls : package.manifest_.classes) {
+        for (const auto& skill : cls.skills) {
+            require_skill(std::format("class {}", quote_text(cls.id)), skill);
+        }
+    }
+    for (const auto& enemy : package.manifest_.enemies) {
+        for (const auto& skill : enemy.skills) {
+            require_skill(std::format("enemy {}", quote_text(enemy.id)), skill);
+        }
+        for (const auto& rule : enemy.ai) {
+            if (rule.action == "skill") {
+                if (rule.skill.empty()) {
+                    errors.add("game.json",
+                               std::format("enemy {} AI rule uses skill but "
+                                           "has no skill id",
+                                           quote_text(enemy.id)));
+                } else {
+                    require_skill(
+                        std::format("enemy {} AI", quote_text(enemy.id)),
+                        rule.skill);
+                }
+            }
+        }
+    }
+    for (const auto& actor : package.manifest_.actors) {
+        require_class(std::format("actor {}", quote_text(actor.id)),
+                      actor.class_id);
+        for (const auto& skill : actor.skills) {
+            require_skill(std::format("actor {}", quote_text(actor.id)), skill);
+        }
+    }
+    for (const auto& actor : package.manifest_.party) {
+        require_actor("party", actor);
+    }
+    for (const auto& encounter : package.manifest_.encounters) {
+        for (const auto& enemy : encounter.enemies) {
+            if (!package.find_enemy(enemy)) {
+                errors.add("game.json",
+                           std::format("encounter {} references unknown enemy "
+                                       "{}",
+                                       quote_text(encounter.id),
+                                       quote_text(enemy)));
+            }
+        }
+        for (const auto& ally : encounter.allies) {
+            require_actor(std::format("encounter {}",
+                                      quote_text(encounter.id)),
+                          ally);
+        }
+        if (!encounter.music.empty() &&
+            !package.find_music(encounter.music)) {
+            errors.add("game.json",
+                       std::format("encounter {} references unknown music {}",
+                                   quote_text(encounter.id),
+                                   quote_text(encounter.music)));
+        }
+    }
+    for (const auto& achievement : package.manifest_.achievements) {
+        if (!achievement.parent.empty() &&
+            !package.find_achievement(achievement.parent)) {
+            errors.add("game.json",
+                       std::format("achievement {} has unknown parent {}",
+                                   quote_text(achievement.id),
+                                   quote_text(achievement.parent)));
+        }
+    }
+
     // Start position.
     package.start_map_id_ = package.manifest_.start_map;
     const MapDef* start = package.find_map(package.start_map_id_);
@@ -1375,6 +2097,160 @@ std::expected<Package, std::string> Package::load_bytes(
             std::format("{}: package contains no usable maps", source_name));
     }
     return package;
+}
+
+std::optional<ItemKind> parse_item_kind(std::string_view text) {
+    if (text == "heal") {
+        return ItemKind::Heal;
+    }
+    if (text == "mana") {
+        return ItemKind::Mana;
+    }
+    if (text == "key") {
+        return ItemKind::Key;
+    }
+    if (text == "weapon") {
+        return ItemKind::Weapon;
+    }
+    if (text == "armor") {
+        return ItemKind::Armor;
+    }
+    if (text == "accessory") {
+        return ItemKind::Accessory;
+    }
+    return std::nullopt;
+}
+
+std::string_view item_kind_name(ItemKind kind) {
+    switch (kind) {
+    case ItemKind::Heal:
+        return "heal";
+    case ItemKind::Mana:
+        return "mana";
+    case ItemKind::Key:
+        return "key";
+    case ItemKind::Weapon:
+        return "weapon";
+    case ItemKind::Armor:
+        return "armor";
+    case ItemKind::Accessory:
+        return "accessory";
+    }
+    return "key";
+}
+
+std::optional<EquipSlot> parse_equip_slot(std::string_view text) {
+    if (text == "weapon") {
+        return EquipSlot::Weapon;
+    }
+    if (text == "armor") {
+        return EquipSlot::Armor;
+    }
+    if (text == "accessory") {
+        return EquipSlot::Accessory;
+    }
+    return std::nullopt;
+}
+
+std::string_view equip_slot_name(EquipSlot slot) {
+    switch (slot) {
+    case EquipSlot::Weapon:
+        return "weapon";
+    case EquipSlot::Armor:
+        return "armor";
+    case EquipSlot::Accessory:
+        return "accessory";
+    }
+    return "weapon";
+}
+
+bool ItemDef::is_equipment() const {
+    return kind == ItemKind::Weapon || kind == ItemKind::Armor ||
+           kind == ItemKind::Accessory;
+}
+
+std::optional<EquipSlot> ItemDef::slot() const {
+    switch (kind) {
+    case ItemKind::Weapon:
+        return EquipSlot::Weapon;
+    case ItemKind::Armor:
+        return EquipSlot::Armor;
+    case ItemKind::Accessory:
+        return EquipSlot::Accessory;
+    default:
+        return std::nullopt;
+    }
+}
+
+bool ItemDef::consumable() const {
+    return kind == ItemKind::Heal || kind == ItemKind::Mana;
+}
+
+bool is_hex_color(std::string_view text) {
+    auto hex = [](char ch) {
+        return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') ||
+               (ch >= 'A' && ch <= 'F');
+    };
+    if (text.size() == 4) {
+        return text[0] == '#' && hex(text[1]) && hex(text[2]) && hex(text[3]);
+    }
+    if (text.size() == 7) {
+        if (text[0] != '#') {
+            return false;
+        }
+        for (std::size_t index = 1; index < text.size(); ++index) {
+            if (!hex(text[index])) {
+                return false;
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
+const SkillDef* Package::find_skill(std::string_view id) const {
+    for (const auto& skill : manifest_.skills) {
+        if (skill.id == id) {
+            return &skill;
+        }
+    }
+    return nullptr;
+}
+
+const ClassDef* Package::find_class(std::string_view id) const {
+    for (const auto& cls : manifest_.classes) {
+        if (cls.id == id) {
+            return &cls;
+        }
+    }
+    return nullptr;
+}
+
+const AchievementDef* Package::find_achievement(std::string_view id) const {
+    for (const auto& achievement : manifest_.achievements) {
+        if (achievement.id == id) {
+            return &achievement;
+        }
+    }
+    return nullptr;
+}
+
+const ActorDef* Package::find_actor(std::string_view id) const {
+    for (const auto& actor : manifest_.actors) {
+        if (actor.id == id) {
+            return &actor;
+        }
+    }
+    return nullptr;
+}
+
+const EncounterDef* Package::find_encounter(std::string_view id) const {
+    for (const auto& encounter : manifest_.encounters) {
+        if (encounter.id == id) {
+            return &encounter;
+        }
+    }
+    return nullptr;
 }
 
 } // namespace gf::game

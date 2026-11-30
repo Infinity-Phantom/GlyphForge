@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace gf {
 
@@ -42,6 +43,7 @@ enum class Key : std::uint8_t {
     F11,
     F12,
     Char,
+    Insert,
 };
 
 struct KeyEvent {
@@ -54,9 +56,42 @@ struct KeyEvent {
     bool is(char32_t wanted) const;
 };
 
+enum class MouseButton : std::uint8_t {
+    None,
+    Left,
+    Middle,
+    Right,
+    WheelUp,
+    WheelDown,
+};
+
+struct MouseEvent {
+    int x = 0; // 0-based terminal column
+    int y = 0; // 0-based terminal row
+    MouseButton button = MouseButton::None;
+    bool pressed = false;
+    bool moved = false; // hover motion without a button action
+};
+
+struct InputEvent {
+    enum class Kind { Key, Mouse };
+    Kind kind = Kind::Key;
+    KeyEvent key;
+    MouseEvent mouse;
+
+    static InputEvent from_key(KeyEvent event);
+    static InputEvent from_mouse(MouseEvent event);
+};
+
+// Parses one SGR mouse report ("\x1b[<b;x;yM" for press/motion or
+// "\x1b[<b;x;ym" for release; coordinates are 1-based) into a MouseEvent with
+// 0-based x/y. Returns nullopt for malformed or unsupported reports. Exposed so
+// the byte-level decoder can be unit-tested without a terminal.
+std::optional<MouseEvent> parse_sgr_mouse(std::string_view sequence);
+
 // RAII terminal controller: alternate screen, hidden cursor, UTF-8 output,
-// unbuffered key input, and a diff-based renderer. On destruction (or explicit
-// shutdown) the original console state is restored.
+// unbuffered key/mouse input, and a diff-based renderer. On destruction (or
+// explicit shutdown) the original console state is restored.
 class Terminal {
 public:
     Terminal();
@@ -72,14 +107,15 @@ public:
     int width() const;
     int height() const;
 
-    // Waits up to timeout_ms for a key. Returns nullopt on timeout. A resize
-    // event is reported as Key::None? No: resize is surfaced via
-    // consume_resize(); read_key returns nullopt and sets the flag.
+    // Waits up to timeout_ms for input. Returns nullopt on timeout. Resize is
+    // surfaced through consume_resize(); read_event/read_key return nullopt and
+    // set the flag when only a resize happened.
+    std::optional<InputEvent> read_event(int timeout_ms);
     std::optional<KeyEvent> read_key(int timeout_ms);
 
     // Draws the canvas using only the cells that changed since the previous
-    // present() with the same theme. Call invalidate() after external terminal
-    // output or a theme change.
+    // present() with the same theme. Explicit RGB cell colours are emitted as
+    // truecolor; cells without explicit colours use the monochrome theme.
     void present(const Canvas& canvas, Theme theme);
     void invalidate();
 

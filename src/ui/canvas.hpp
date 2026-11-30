@@ -1,21 +1,35 @@
-// GlyphForge - monochrome terminal cell canvas.
+// GlyphForge - colored terminal cell canvas (monochrome themes by default).
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace gf {
 
-// A monochrome drawing style. `ink` selects which of the two theme colours the
-// glyph uses: true = "foreground", false = "background" (inverse). The terminal
-// maps these roles to pure white / pure black per theme, so content is
-// theme-independent.
+struct Rgb {
+    std::uint8_t r = 255;
+    std::uint8_t g = 255;
+    std::uint8_t b = 255;
+
+    bool operator==(const Rgb&) const = default;
+};
+
+// Parses "#rgb", "#rrggbb" (case-insensitive). Returns nullopt otherwise.
+std::optional<Rgb> parse_rgb(std::string_view text);
+std::string rgb_to_hex(Rgb color);
+
+// Drawing style. `ink` selects the theme role when no explicit fg/bg colour is
+// set: true = foreground, false = background (inverse). Explicit RGB overrides
+// are used by scenario palettes and per-tile colours.
 struct Style {
     bool ink = true;
     bool bold = false;
     bool underline = false;
+    std::optional<Rgb> fg;
+    std::optional<Rgb> bg;
 
     bool operator==(const Style&) const = default;
 };

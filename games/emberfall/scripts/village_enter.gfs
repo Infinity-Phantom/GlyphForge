@@ -1,6 +1,9 @@
 # scripts/village_enter.gfs
 # Runs through the map's "on_enter" hook the first time Ember Village loads.
 # The flag below keeps the intro from repeating on later visits.
+#
+# 1.1 note: the intro also unlocks the root achievement and teaches the new
+# controls. Class selection happens before this script runs.
 
 if flag.intro_seen
     return
@@ -8,8 +11,10 @@ end
 
 set flag.intro_seen = true
 music village
+achievement first_steps
 
 say "Narrator" "The village of Emberfall huddles beneath a sky of drifting ash."
 say "Narrator" "Once the Ember Shard kept every hearth burning. Now only Elder Maeve still hopes."
-say "Narrator" "Walk with the arrow keys. Press Confirm to talk to people and to step through gates."
+say "Narrator" "Walk with the arrow keys, or click a tile to walk there by itself."
+say "Narrator" "E opens your pack and equipment, K the skill tree, Y the achievements. Press Esc for the menu."
 notify "Find Elder Maeve in the plaza and press Confirm."
