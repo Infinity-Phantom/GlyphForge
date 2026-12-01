@@ -1,5 +1,7 @@
 # GlyphForge 1.1.0
 
+[中文](./README.zh-CN.md)
+
 GlyphForge is a **pure-terminal, color-capable, data-driven 2D RPG engine** with
 a built-in scenario editor, a C++ scenario packer, trilingual UI and a
 many-vs-many tactical battle system. You do not write C++ to make a game: you
