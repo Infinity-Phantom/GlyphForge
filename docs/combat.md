@@ -152,8 +152,13 @@ roughly 80×24.
    * Esc opens the action menu directly ("skip movement").
    * Enter on an unreachable cell logs `Cannot reach that cell.`
 2. **Action menu** — `Attack`, `Skills`, `Items`, `Defend`, `Leave`.
-   * Up/Down selects, Enter confirms, Esc goes back to movement (only while the
-     unit has not moved yet; after moving the choice is final).
+   * Up/Down selects, Enter confirms. Esc returns to movement; if the unit has
+     already moved, the move is undone so you can choose a different position
+     before committing an action.
+   * Choosing `Attack` while no living enemy is inside the unit's `range` keeps
+     this menu open and logs `No target in range.` (it does not open an empty
+     target-selection screen). You can then pick a skill/item, Defend/Leave, or
+     press Esc to undo the move and reposition.
 3. The chosen action **ends the unit's turn** (Attack, skills, items, Defend,
    successful or failed Leave). Movement alone does not.
 
@@ -390,7 +395,7 @@ and never give rewards.
 | Context | Keys |
 | --- | --- |
 | Movement phase | Arrows move the cursor; Enter/Space: move to the cursor or open the menu on the unit's cell; Esc: open the action menu (skip movement) |
-| Action menu | Up/Down select; Enter/Space confirm; Esc return to movement (only if the unit has not moved) |
+| Action menu | Up/Down select; Enter/Space confirm; Esc undo a pending move and return to movement (if no action has been committed) |
 | Skills list | Up/Down select; Enter/Space cast or start targeting; Esc back |
 | Items list | Up/Down select; Enter/Space use; Esc back |
 | Target phase | Arrows move the cursor (clamped to the grid); Enter/Space confirm; Esc cancel (back to the menu or skills list) |

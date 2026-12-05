@@ -379,10 +379,12 @@ phase continues. `battle.hint.move` in the panel reads
 | --- | --- |
 | `Up` / `Down` | select Attack / Skills / Items / Defend / Leave (wraps) |
 | `Enter` / `Space` | confirm the selected action |
-| `Esc` | back to the movement phase (only if the unit has not moved yet) |
+| `Esc` | back to the movement phase, undoing a move if no action has been committed yet |
 
 * **Attack** enters targeting for the basic attack (range from the unit's class
-  or enemy `range`).
+  or enemy `range`). If no living enemy is in range, the action menu stays open
+  and logs "No target in range." so you can choose another action or Esc to undo
+  a pending move.
 * **Skills** lists the unit's active skills with `MP` cost and remaining
   cooldown. Enter on a self-targeted skill resolves immediately; other targets
   enter targeting. Skills without enough MP/cooldown log a message and stay in

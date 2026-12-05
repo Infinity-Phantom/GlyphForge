@@ -4,6 +4,18 @@ All notable changes to this project are documented in this file.
 The format is based on Keep a Changelog and this project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- Tactical battle: selecting **Attack** with no living enemy inside the unit's
+  `range` no longer opens an empty target-selection phase. The action menu stays
+  open (with a `No target in range.` log line) so the player can choose a skill,
+  item, Defend or Leave instead.
+- Tactical battle: cancelling the action menu after moving now undoes the move
+  and returns to the movement phase, so the player can reposition before
+  committing an action.
+
 ## [1.1.0] - 2026-11-30
 
 GlyphForge 1.1 turns the terminal RPG engine into an installable, localized,

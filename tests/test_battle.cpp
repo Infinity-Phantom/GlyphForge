@@ -3,6 +3,7 @@
 
 #include "framework.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <limits>
 #include <string>
@@ -338,7 +339,7 @@ GF_TEST(battle_melee_damage) {
     GF_CHECK(!battle.finished());
 }
 
-GF_TEST(battle_ranged_out_of_range_is_rejected) {
+GF_TEST(battle_out_of_range_attack_stays_in_menu) {
     BattleSetup setup = base_setup();
     setup.units.push_back(party_unit("Archer", 30, 4, 1, 10, 3, 1));
     setup.units.push_back(enemy_unit("Foe", 30, 2, 1, 1, 3));
@@ -352,18 +353,16 @@ GF_TEST(battle_ranged_out_of_range_is_rejected) {
 
     // Move two cells away so the enemy is outside melee range.
     walk_to(battle, hero_x - 2, hero_y);
-    select_menu(battle, 0); // Attack -> target phase
+    select_menu(battle, 0); // Attack: no target in range
     view = battle.view();
-    GF_CHECK_EQ(view.phase_label, std::string("Target"));
-    // There is no target in range, the cursor starts at the caster.
-    GF_CHECK_EQ(view.cursor_x, unit(view, hero).x);
-
-    move_cursor_to(battle, unit(view, foe).x, unit(view, foe).y);
-    battle.handle(Action::Confirm);
-    view = battle.view();
+    // No empty target phase: the action menu stays open so the player can
+    // choose another action or cancel back to movement.
+    GF_CHECK_EQ(view.phase_label, std::string("Action"));
+    GF_CHECK(view.awaiting_player);
+    GF_CHECK(std::find(view.log.begin(), view.log.end(),
+                       "No target in range.") != view.log.end());
     GF_CHECK_EQ(unit(view, foe).hp, unit(view, foe).max_hp);
     GF_CHECK_EQ(battle.damage_dealt(), 0);
-    GF_CHECK(view.awaiting_player);
 }
 
 GF_TEST(battle_ranged_attack_in_range) {
@@ -1313,3 +1312,63 @@ GF_TEST(battle_cancel_navigation) {
     battle.handle(Action::Confirm);
     GF_CHECK_EQ(battle.view().phase_label, std::string("Action"));
 }
+
+GF_TEST(battle_no_target_attack_and_move_undo) {
+    static const SkillDef jab =
+        skill_def("jab", "Jab", SkillDef::Target::Enemy,
+                  SkillDef::Shape::Single, 1, 0, 1, 0);
+    BattleSetup setup = base_setup();
+    setup.units.push_back(party_unit("Hero", 30, 3, 0, 10, 3, 1, {&jab}));
+    setup.units.push_back(enemy_unit("Foe", 30, 3, 0, 1, 3));
+    TacticalBattle battle = create_battle(std::move(setup));
+
+    BattleView view = battle.view();
+    const int hero = nth_index(view, true, 0);
+    const int foe = nth_index(view, false, 0);
+    const int start_x = unit(view, hero).x;
+    const int start_y = unit(view, hero).y;
+    const int away_x = start_x - 3;
+    GF_CHECK(away_x >= 0);
+    GF_CHECK(grid_distance(unit(view, hero), unit(view, foe)) == 1);
+
+    // Move three cells away: the enemy is now out of melee range.
+    walk_to(battle, away_x, start_y);
+    view = battle.view();
+    GF_CHECK_EQ(unit(view, hero).x, away_x);
+    GF_CHECK_EQ(unit(view, hero).y, start_y);
+    GF_CHECK_EQ(view.phase_label, std::string("Action"));
+    GF_CHECK(grid_distance(unit(view, hero), unit(view, foe)) > 1);
+
+    // Attack with no target must stay in the action menu instead of opening
+    // an empty target-selection phase.
+    select_menu(battle, 0);
+    view = battle.view();
+    GF_CHECK_EQ(view.phase_label, std::string("Action"));
+    GF_CHECK(view.awaiting_player);
+    GF_CHECK(std::find(view.log.begin(), view.log.end(),
+                       "No target in range.") != view.log.end());
+
+    // The player can still switch to a skill from the same menu.
+    battle.handle(Action::Down); // Skills
+    battle.handle(Action::Confirm);
+    GF_CHECK_EQ(battle.view().phase_label, std::string("Skills"));
+    battle.handle(Action::Confirm); // cast jab, no target in range
+    GF_CHECK_EQ(battle.view().phase_label, std::string("Skills"));
+    battle.handle(Action::Cancel);
+    GF_CHECK_EQ(battle.view().phase_label, std::string("Action"));
+
+    // Cancelling again undoes the move and returns to the movement phase.
+    battle.handle(Action::Cancel);
+    view = battle.view();
+    GF_CHECK_EQ(view.phase_label, std::string("Movement"));
+    GF_CHECK_EQ(unit(view, hero).x, start_x);
+    GF_CHECK_EQ(unit(view, hero).y, start_y);
+    GF_CHECK(view.awaiting_player);
+
+    // The restored movement can be spent on a different cell.
+    walk_to(battle, away_x, start_y);
+    view = battle.view();
+    GF_CHECK_EQ(unit(view, hero).x, away_x);
+    GF_CHECK_EQ(view.phase_label, std::string("Action"));
+}
+

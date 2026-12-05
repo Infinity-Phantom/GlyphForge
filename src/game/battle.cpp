@@ -508,6 +508,10 @@ struct TacticalBattle::Impl {
     int cursor_x_ = 0;
     int cursor_y_ = 0;
     bool moved_ = false;
+    // Position at the start of the active unit's turn, so cancelling the
+    // action menu can undo a move before any action has been committed.
+    int turn_origin_x_ = 0;
+    int turn_origin_y_ = 0;
     int menu_index_ = 0;
     int skill_index_ = 0;
     int item_index_ = 0;
@@ -1080,6 +1084,8 @@ struct TacticalBattle::Impl {
             phase_ = Phase::Move;
             cursor_x_ = unit.x;
             cursor_y_ = unit.y;
+            turn_origin_x_ = unit.x;
+            turn_origin_y_ = unit.y;
             moved_ = false;
             menu_index_ = 0;
             skill_index_ = 0;
@@ -1510,6 +1516,19 @@ struct TacticalBattle::Impl {
                 const Unit& unit = units_[static_cast<std::size_t>(active_)];
                 cursor_x_ = unit.x;
                 cursor_y_ = unit.y;
+                clear_previews();
+                refresh_move_cells();
+            } else {
+                // No action has been committed yet: undo the move and let the
+                // player pick a different position or another action.
+                Unit& unit = units_[static_cast<std::size_t>(active_)];
+                unit.x = turn_origin_x_;
+                unit.y = turn_origin_y_;
+                moved_ = false;
+                phase_ = Phase::Move;
+                cursor_x_ = unit.x;
+                cursor_y_ = unit.y;
+                clear_previews();
                 refresh_move_cells();
             }
             break;
@@ -1732,6 +1751,20 @@ struct TacticalBattle::Impl {
         target_mode_ = TargetMode::Attack;
         target_skill_ = nullptr;
         target_range_ = std::max(0, caster.range);
+        const int focus = nearest_hostile_in_range(caster, target_range_);
+        if (focus < 0) {
+            // Do not enter an empty target-selection phase: stay in the action
+            // menu so the player can pick a skill/item/defend or cancel back
+            // to movement and reposition.
+            clear_previews();
+            target_cells_.clear();
+            area_cells_.clear();
+            phase_ = Phase::Menu;
+            menu_index_ = 0;
+            log_key(LogKind::Info, "battle.log.no_target",
+                    "No target in range.");
+            return;
+        }
         target_cells_.clear();
         for (int y = 0; y < height_; ++y) {
             for (int x = 0; x < width_; ++x) {
@@ -1741,15 +1774,9 @@ struct TacticalBattle::Impl {
                 }
             }
         }
-        const int focus = nearest_hostile_in_range(caster, target_range_);
         phase_ = Phase::Target;
-        if (focus >= 0) {
-            cursor_x_ = units_[static_cast<std::size_t>(focus)].x;
-            cursor_y_ = units_[static_cast<std::size_t>(focus)].y;
-        } else {
-            cursor_x_ = caster.x;
-            cursor_y_ = caster.y;
-        }
+        cursor_x_ = units_[static_cast<std::size_t>(focus)].x;
+        cursor_y_ = units_[static_cast<std::size_t>(focus)].y;
         update_area_preview();
     }
 
