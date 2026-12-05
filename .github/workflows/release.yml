@@ -78,8 +78,8 @@ jobs:
           GLYPHFORGE_VERSION: "1.1.1"
         run: |
           set -euxo pipefail
-          ./build.sh tests
-          EXTRA_FLAGS="-static-libstdc++ -static-libgcc" ./build.sh
+          sh ./build.sh tests
+          EXTRA_FLAGS="-static-libstdc++ -static-libgcc" sh ./build.sh
           name="GlyphForge-${GLYPHFORGE_VERSION}-linux-x86_64"
           mkdir -p "dist/$name/lang" "dist/$name/docs" "dist/$name/games" artifacts
           cp build/glyphforge "dist/$name/"
@@ -110,8 +110,8 @@ jobs:
           GXX="$(ls "$prefix"/bin/g++-* | sort -V | tail -1)"
           export CXX="$GXX"
           "$GXX" --version
-          ./build.sh tests
-          EXTRA_FLAGS="-static-libstdc++ -static-libgcc" ./build.sh
+          sh ./build.sh tests
+          EXTRA_FLAGS="-static-libstdc++ -static-libgcc" sh ./build.sh
           name="GlyphForge-${GLYPHFORGE_VERSION}-macos-arm64"
           mkdir -p "dist/$name/lang" "dist/$name/docs" "dist/$name/games" artifacts
           cp build/glyphforge "dist/$name/"
