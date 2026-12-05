@@ -3,7 +3,16 @@
 本项目的重要变更记录在此文件中。格式参考 Keep a Changelog，版本号遵循
 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
+## [1.1.1] - 2026-12-05
+
+### 新增
+
+- **战斗行动顺序显示**：战斗状态面板现在按速度/先攻显示本回合剩余的行动顺序，
+  以编号 + 单位名称列出，当前行动单位用方括号标记。
+- **GitHub Actions 发布流水线**：`.github/workflows/release.yml` 在每次推送时于
+  Windows（MinGW-w64）、Linux、macOS 三平台构建并测试；推送 `v*` 标签时自动
+  发布 GitHub Release，包含 Windows 安装包、各平台便携包和 SHA-256 校验文件。
+- `build.sh` 支持 `EXTRA_FLAGS`，用于发布版的静态 libstdc++/libgcc 链接。
 
 ### 修复
 

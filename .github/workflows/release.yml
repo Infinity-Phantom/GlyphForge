@@ -1,0 +1,155 @@
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows-x86_64
+          - os: ubuntu-latest
+            name: linux-x86_64
+          - os: macos-latest
+            name: macos-arm64
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # ---------------------------------------------------------------------
+      # Windows: MinGW-w64 via MSYS2, then build/tests/installer.
+      # ---------------------------------------------------------------------
+      - name: Set up MSYS2 / MinGW-w64 (Windows)
+        if: runner.os == 'Windows'
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: mingw-w64-x86_64-gcc
+
+      - name: Build, test and package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GLYPHFORGE_VERSION: "1.1.1"
+        run: |
+          $msys = "C:\msys64"
+          if (!(Test-Path "$msys\mingw64\bin\g++.exe")) {
+            $msys = "${{ steps.msys2.outputs.msys2-location }}"
+          }
+          $env:PATH = "$msys\mingw64\bin;$env:PATH"
+          g++ --version
+          windres --version
+          ./build.ps1 -Tests
+          ./build.ps1 -Package
+          New-Item -ItemType Directory -Force artifacts | Out-Null
+          $setup = Get-ChildItem build -Filter "GlyphForge-*-Setup.exe" | Select-Object -First 1
+          if (-not $setup) { throw "installer was not produced" }
+          Copy-Item $setup.FullName "artifacts/GlyphForge-$env:GLYPHFORGE_VERSION-Setup.exe"
+          Compress-Archive -Path build/dist/* `
+            -DestinationPath "artifacts/GlyphForge-$env:GLYPHFORGE_VERSION-windows-x86_64-portable.zip"
+
+      # ---------------------------------------------------------------------
+      # Linux
+      # ---------------------------------------------------------------------
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++ make
+
+      - name: Build, test and package (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          GLYPHFORGE_VERSION: "1.1.1"
+        run: |
+          set -euxo pipefail
+          ./build.sh tests
+          EXTRA_FLAGS="-static-libstdc++ -static-libgcc" ./build.sh
+          name="GlyphForge-${GLYPHFORGE_VERSION}-linux-x86_64"
+          mkdir -p "dist/$name/lang" "dist/$name/docs" "dist/$name/games" artifacts
+          cp build/glyphforge "dist/$name/"
+          cp -R lang/. "dist/$name/lang/"
+          cp -R docs/. "dist/$name/docs/"
+          cp games/*.zip games/*.md "dist/$name/games/"
+          cp README.md README.zh-CN.md CHANGELOG.md CHANGELOG.zh-CN.md "dist/$name/"
+          tar -czf "artifacts/$name.tar.gz" -C dist "$name"
+
+      # ---------------------------------------------------------------------
+      # macOS: Homebrew GCC provides reliable C++23 support.
+      # ---------------------------------------------------------------------
+      - name: Install dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          if ! brew list --versions gcc >/dev/null 2>&1; then
+            brew install gcc
+          fi
+
+      - name: Build, test and package (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          GLYPHFORGE_VERSION: "1.1.1"
+        run: |
+          set -euxo pipefail
+          prefix="$(brew --prefix gcc)"
+          GXX="$(ls "$prefix"/bin/g++-* | sort -V | tail -1)"
+          export CXX="$GXX"
+          "$GXX" --version
+          ./build.sh tests
+          EXTRA_FLAGS="-static-libstdc++ -static-libgcc" ./build.sh
+          name="GlyphForge-${GLYPHFORGE_VERSION}-macos-arm64"
+          mkdir -p "dist/$name/lang" "dist/$name/docs" "dist/$name/games" artifacts
+          cp build/glyphforge "dist/$name/"
+          cp -R lang/. "dist/$name/lang/"
+          cp -R docs/. "dist/$name/docs/"
+          cp games/*.zip games/*.md "dist/$name/games/"
+          cp README.md README.zh-CN.md CHANGELOG.md CHANGELOG.zh-CN.md "dist/$name/"
+          tar -czf "artifacts/$name.tar.gz" -C dist "$name"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: GlyphForge-${{ matrix.name }}
+          path: artifacts/*
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all release files
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate checksums
+        run: |
+          cd release-assets
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: GlyphForge ${{ github.ref_name }}
+          files: release-assets/*
+          fail_on_unmatched_files: true
+          generate_release_notes: true

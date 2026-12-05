@@ -1171,6 +1171,10 @@ GF_TEST(battle_edge_stats_and_drawing) {
     battle.draw(canvas, monochrome);
     GF_CHECK(!canvas.to_plain().empty());
     GF_CHECK(canvas.to_plain().find("Weird") != std::string::npos);
+    // The battle screen shows the explicit action order, with the active unit
+    // bracketed and ordered by initiative.
+    GF_CHECK(canvas.to_plain().find("Turn order:") != std::string::npos);
+    GF_CHECK(canvas.to_plain().find("[1 Weird]") != std::string::npos);
 
     BattleTheme colored;
     colored.text = gf::Rgb{200, 200, 200};

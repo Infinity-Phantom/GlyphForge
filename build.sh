@@ -4,7 +4,7 @@
 #        ./build.sh tests    build and run the test suite
 set -e
 CXX=${CXX:-g++}
-FLAGS="-std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Isrc"
+FLAGS="-std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Isrc ${EXTRA_FLAGS:-}"
 LIBS=""
 case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*) LIBS="-lwinmm" ;;

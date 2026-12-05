@@ -313,5 +313,5 @@ source directory (`games/emberfall.zip`, `games/tutorial.zip`) and prints the
 file count. Pass `--out <file.zip>` to write elsewhere. `--check` validates a
 packed `.zip` the same way the engine validates it at runtime.
 
-The committed `.zip` sizes for 1.1.0 are roughly 1.29 MiB (`emberfall.zip`)
+The committed `.zip` sizes for 1.1.1 are roughly 1.29 MiB (`emberfall.zip`)
 and 270 KiB (`tutorial.zip`); the WAV music dominates both.

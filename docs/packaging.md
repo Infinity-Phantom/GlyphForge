@@ -104,7 +104,7 @@ The Windows release build is driven by `build.ps1 -Package`. It requires
    * `README.md`, `README.zh-CN.md`, `CHANGELOG.md`, `CHANGELOG.zh-CN.md`,
      `LICENSE` when present.
 5. Run the just-built engine to append the payload:
-   `glyphforge --build-installer --dist build/dist --stub build/GlyphForgeSetupStub.exe --output build/GlyphForge-1.1.0-Setup.exe`.
+   `glyphforge --build-installer --dist build/dist --stub build/GlyphForgeSetupStub.exe --output build/GlyphForge-1.1.1-Setup.exe`.
 
 The result is a **single setup executable** plus the staging `dist/` directory.
 Install is per-user (no administrator privileges) and the installed application
@@ -124,7 +124,7 @@ glyphforge --build-installer --dist <dir> --stub <stub.exe> --output <setup.exe>
   the installer output only when `--build-installer` has already been seen
   (otherwise it means the packer's `--out`).
 * The product name is `GlyphForge`, the version comes from
-  `src/version.hpp` (`1.1.0`), and the entry executable defaults to
+  `src/version.hpp` (`1.1.1`), and the entry executable defaults to
   `glyphforge.exe`.
 * Success prints `Built installer: <path>` and exits 0.
 
@@ -163,7 +163,7 @@ tool by carving from `payload_offset` to `payload_offset + payload_size`.
 
 ## 5. Setup behaviour (Windows)
 
-`GlyphForge-1.1.0-Setup.exe` is a GUI program (no console window):
+`GlyphForge-1.1.1-Setup.exe` is a GUI program (no console window):
 
 1. Reads its own executable bytes, locates and decodes the payload/footer.
 2. Shows a confirmation MessageBox:
@@ -218,14 +218,14 @@ the uninstaller.
 * `src/resources/glyphforge.rc` (engine), `setup.rc` (setup stub) and
   `uninstall.rc` (uninstaller) each embed:
   * `1 ICON "glyphforge.ico"` (resource ID 1; compile with `-Iassets`);
-  * a `VERSIONINFO` block with `FILEVERSION`/`PRODUCTVERSION` `1.1.0.0`,
+  * a `VERSIONINFO` block with `FILEVERSION`/`PRODUCTVERSION` `1.1.1.0`,
     product `GlyphForge`, company `Infinity-Phantom`, file descriptions and
     original filenames.
 * `windres` cannot read C++ constants, so the `.rc` files mirror the values
   from `src/version.hpp` as preprocessor macros (overridable with `-D`), and
   `tests/test_packaging.cpp` checks the mirrors stay in sync with the header.
 * At startup the engine sets the console window icon (resource ID 1) and the
-  title bar to `GlyphForge 1.1.0`.
+  title bar to `GlyphForge 1.1.1`.
 
 ## 8. Build entry points
 
@@ -233,15 +233,36 @@ the uninstaller.
 | --- | --- | --- |
 | Windows | `.\build.ps1` | engine `build\glyphforge.exe` (with icon/version resource when `windres` is available) |
 | Windows | `.\build.ps1 -Tests` | builds and runs the unit-test executable |
-| Windows | `.\build.ps1 -Package` | engine + setup stub + uninstaller + `build\dist\` + `build\GlyphForge-1.1.0-Setup.exe` |
+| Windows | `.\build.ps1 -Package` | engine + setup stub + uninstaller + `build\dist\` + `build\GlyphForge-1.1.1-Setup.exe` |
 | Windows | `.\build.ps1 -Clean -Tests` | clean rebuild + tests |
 | Windows | `build.bat` | engine build via the batch wrapper |
 | POSIX | `./build.sh` | engine `build/glyphforge` |
 | POSIX | `make` / `cmake` | engine builds (see the repo `Makefile`/`CMakeLists.txt`) |
+| POSIX | `EXTRA_FLAGS="-static-libstdc++ -static-libgcc" ./build.sh` | portable release binary (used by CI) |
 | any | `glyphforge --pack ...` | scenario ZIP (cross-platform) |
 
 The installer/setup/uninstaller parts are Windows-only; the engine, packer,
 validation and game itself build and run on Windows, Linux and macOS.
+
+### 8.1 GitHub Actions releases
+
+`.github/workflows/release.yml` runs a `windows-latest` / `ubuntu-latest` /
+`macos-latest` matrix on every push and pull request, building and testing the
+engine. Pushing a tag such as `v1.1.1` additionally creates a GitHub Release with:
+
+* `GlyphForge-1.1.1-Setup.exe` and a portable Windows ZIP;
+* `GlyphForge-1.1.1-linux-x86_64.tar.gz`;
+* `GlyphForge-1.1.1-macos-arm64.tar.gz`;
+* `SHA256SUMS.txt`.
+
+The POSIX archives contain the binary, `lang/`, `docs/`, the demo `games/` and
+the READMEs/CHANGELOGs; they are built with static libstdc++/libgcc so they run
+without the CI compiler's libraries. Create a release with:
+
+```bash
+git tag v1.1.1
+git push origin v1.1.1
+```
 
 ## 9. Multi-file install layout
 
@@ -302,7 +323,7 @@ directory was assembled (`glyphforge.exe`, `GlyphForgeUninstall.exe`,
 `lang/en.json`, `docs/`, `games/`) and an installer was produced with
 `--build-installer`. A small harness (`read_installer` from
 `src/game/installer.cpp`) confirmed the footer
-(`product=GlyphForge version=1.1.0 entry=glyphforge.exe footer_version=1`,
+(`product=GlyphForge version=1.1.1 entry=glyphforge.exe footer_version=1`,
 payload offset equals the stub size), read back the embedded ZIP and listed its
 entries (`docs/quickstart.md`, `games/danger.zip`, `glyphforge.exe`,
 `lang/en.json`). `--build-installer` without `--dist`/`--stub`/`--output` prints

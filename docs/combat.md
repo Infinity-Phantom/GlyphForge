@@ -100,7 +100,7 @@ order and each living unit's HP/MP), a **Log** panel and a phase-dependent
 ```text
  Battle: Weakling                                                                           Round 1
  ┌──────────────┐ ┌ Status ───────────────────────────────────────────────────────────────────────┐
- │              │ │Turn order: @ w                                                                │
+ │              │ │Turn order: [1 Champion] > 2 Weakling                                          │
  │              │ │───────────────────────────────────────────────────────────────────────────────│
  │              │ │@ Champion 100/100 HP 20/20 MP                                                 │
  │      @w      │ │w Weakling 1/1 HP 0/0 MP                                                       │
@@ -134,7 +134,9 @@ roughly 80×24.
 * Each unit acts once per **round**; when the order is exhausted a new round
   begins, the order is rebuilt from the living units and the round counter
   increments. The header shows `Round N` and the status panel shows the
-  remaining turn order as glyphs.
+  remaining turn order as numbered unit names, e.g.
+  `Turn order: [1 Champion] > 2 Weakling`; the active unit is bracketed and
+  the order follows the initiative order.
 * Defeated units are skipped.
 * At the **start of a unit's own turn** its `defending` flag clears and each of
   its skill cooldowns decreases by 1. A unit with `speed` 0 still acts, just

@@ -2577,19 +2577,31 @@ struct TacticalBattle::Impl {
         const int inner_x = panel_x + 1;
         const int inner_width = panel_width - 2;
         int row = 2; // interior starts one row below the border
+        // Explicit turn order for the current round: ordered names with
+        // positions, the active unit highlighted in brackets. Only units that
+        // have not acted yet are listed (the current unit first).
         std::string queue;
-        for (int i = turn_pos_; i < static_cast<int>(order_.size()); ++i) {
+        int position = 0;
+        for (int i = 0; i < static_cast<int>(order_.size()); ++i) {
             const Unit& unit =
                 units_[static_cast<std::size_t>(order_[static_cast<std::size_t>(i)])];
             if (!unit.alive()) {
                 continue;
             }
-            if (!queue.empty()) {
-                queue += ' ';
+            ++position;
+            if (i < turn_pos_) {
+                continue;
             }
-            queue += unit.glyph.empty()
-                         ? "?"
-                         : sanitize_text(unit.glyph);
+            std::string token =
+                std::to_string(position) + " " +
+                (unit.name.empty() ? std::string("?") : unit.name);
+            if (i == turn_pos_) {
+                token = "[" + token + "]";
+            }
+            if (!queue.empty()) {
+                queue += " > ";
+            }
+            queue += token;
         }
         canvas.text(inner_x, row,
                     clip_text(trf_or("battle.queue_line", "Turn order: {}",

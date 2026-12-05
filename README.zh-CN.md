@@ -1,4 +1,4 @@
-# GlyphForge 1.1.0
+# GlyphForge 1.1.1
 
 GlyphForge 是一个**纯终端、支持彩色、数据驱动的 2D RPG 引擎**，内置剧本编辑器、
 C++ 剧本打包器、三语言 UI 和多对多战术战斗系统。你不需要写 C++ 就能做游戏：
@@ -6,12 +6,12 @@ C++ 剧本打包器、三语言 UI 和多对多战术战斗系统。你不需要
 引擎便会把它变成可游玩的探索型 RPG，包含对话、选项、商店、队伍成员、战术战斗
 和结局。
 
-1.1.0 版是“成为独立软件”的版本：自带图标和 Windows 安装程序，无需 Python 就能
+1.1.1 版是“成为独立软件”的版本：自带图标和 Windows 安装程序，无需 Python 就能
 创建和打包剧本，UI 已本地化（英语、简体中文、日语），渲染支持真彩色调色板，
 同时保留原本的黑白深色/浅色主题作为默认。
 
 ```text
-   GLYPHFORGE                                                    dark  ·  emberfall.zip  ·  v1.1.0
+   GLYPHFORGE                                                    dark  ·  emberfall.zip  ·  v1.1.1
 
            ╔════════════════════════════════════════════════════════════════════════════╗
            ║                          ___ __  __ ___ ___ ___                            ║
@@ -44,14 +44,15 @@ C++ 剧本打包器、三语言 UI 和多对多战术战斗系统。你不需要
 * **无需 Python** — 引擎自身即可打包、校验和回放剧本（`--pack`、`--check`、
   `--replay`）。旧的 Python 打包器和音乐生成器已在 1.1 中移除。
 * **可安装的软件** — `build.ps1 -Package` 生成 `dist/` 目录和自解压的
-  `GlyphForge-1.1.0-Setup.exe`，带按用户安装的安装程序、开始菜单/桌面快捷方式、
+  `GlyphForge-1.1.1-Setup.exe`，带按用户安装的安装程序、开始菜单/桌面快捷方式、
   卸载程序和应用程序图标。
 * **三语言引擎 UI** — 英语、简体中文和日语字符串分别位于 `lang/en.json`、
   `lang/zh.json`、`lang/ja.json`；可用 `--lang`、选择器 `L` 键或暂停菜单的
   Language 项切换。每个文档页面也都有中文 `.zh-CN.md` 版本。
 * **战术战斗** — 网格战斗（默认 14×8），带地形、按速度的先攻与回合、移动距离、
   近战/远程攻击、AoE 形状（单体/半径/直线/十字）、MP/冷却、治疗、物品、防御、
-  逃跑和基于距离的脱战。敌人使用 JSON AI 规则。
+  逃跑和基于距离的脱战。状态面板显示带编号的行动顺序并高亮当前单位。敌人使用
+  JSON AI 规则。
 * **职业、技能树与成就** — 职业加成与每级成长、技能点、受前置/等级/技能点限制
   的技能学习、按剧本的成就树，以及持久化玩家档案。
 * **装备与背包** — 武器/护甲/饰品槽位带属性加成、消耗品，游戏中按 `E` 管理一切。
@@ -143,7 +144,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Isrc \
 确认构建并检查版本：
 
 ```powershell
-.\build\glyphforge.exe --version    # GlyphForge 1.1.0 (C++23)
+.\build\glyphforge.exe --version    # GlyphForge 1.1.1 (C++23)
 .\build\glyphforge.exe --help
 ```
 
@@ -223,7 +224,7 @@ glyphforge --build-installer --dist <dir> --stub <setup-stub.exe> --output <setu
 build\
   glyphforge.exe
   GlyphForgeUninstall.exe
-  GlyphForge-1.1.0-Setup.exe
+  GlyphForge-1.1.1-Setup.exe
   dist\
     glyphforge.exe
     GlyphForgeUninstall.exe
@@ -245,6 +246,22 @@ build\
 `GlyphForgeUninstall.exe`。安装程序、卸载程序和图标是仅限 Windows 的构建产物；
 POSIX 构建是普通可执行文件，可复制到任意位置。安装程序的结构（GUI stub + 追加
 ZIP 载荷 + 页脚）记录在 `docs/packaging.md`。
+
+### GitHub Actions 自动发布
+
+每次推送和 Pull Request 都会在 GitHub Actions
+（`.github/workflows/release.yml`）中为 **Windows（MinGW-w64）、Linux 和
+macOS** 构建并测试引擎。推送版本标签会自动发布 GitHub Release：
+
+```bash
+git tag v1.1.1
+git push origin v1.1.1
+```
+
+发布内容包含 `GlyphForge-1.1.1-Setup.exe`（Windows 安装包）、
+`GlyphForge-1.1.1-windows-x86_64-portable.zip`、
+`GlyphForge-1.1.1-linux-x86_64.tar.gz`、
+`GlyphForge-1.1.1-macos-arm64.tar.gz` 以及 `SHA256SUMS.txt` 校验文件。
 
 ## 操作摘要
 
@@ -312,7 +329,7 @@ mygame/
 ## 文档
 
 英文文档位于 `docs/`；中文翻译是对应的 `*.zh-CN.md` 文件（翻译作为独立任务
-维护——1.1.0 以英文页面为准）。
+维护——1.1.1 以英文页面为准）。
 
 | 页面 | 英文 | 中文 |
 | --- | --- | --- |
@@ -336,7 +353,7 @@ mygame/
 其他文档：
 
 * [`games/README.md`](games/README.md) — 示例包、任务以及如何重新打包。
-* [`CHANGELOG.md`](CHANGELOG.md) — 1.1.0 变更列表。
+* [`CHANGELOG.md`](CHANGELOG.md) — 1.1.1 变更列表。
 
 ## 项目结构
 
@@ -415,12 +432,12 @@ POSIX 上使用 `./build.sh tests`；使用 CMake 时运行
 
 ## 版本与兼容性
 
-* 引擎版本 **1.1.0**（`src/version.hpp` 是唯一事实来源）。
+* 引擎版本 **1.1.1**（`src/version.hpp` 是唯一事实来源）。
 * 包格式仍为 `"format": 1`；1.1 的全部新增内容都是可选字段，因此 1.0 剧本包
   可以继续加载。未知字段仍会被拒绝。
 * 存档记录剧本版本；为不同剧本版本创建的存档会被拒绝
   （`save was created for a different scenario version`）。
-* 完整的 1.1.0 变更列表见 [`CHANGELOG.md`](CHANGELOG.md)。
+* 完整的 1.1.1 变更列表见 [`CHANGELOG.md`](CHANGELOG.md)。
 
 ## 致谢
 

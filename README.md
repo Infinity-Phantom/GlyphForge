@@ -1,4 +1,4 @@
-# GlyphForge 1.1.0
+# GlyphForge 1.1.1
 
 [中文](./README.zh-CN.md)
 
@@ -10,14 +10,14 @@ manifest and optional WAV music, and the engine turns it into a playable
 exploration RPG with dialogue, choices, shops, party members, tactical battles
 and endings.
 
-Version 1.1.0 is the "own software" release: it ships with its own icon and
+Version 1.1.1 is the "own software" release: it ships with its own icon and
 Windows installer, it can create and pack scenarios without Python, its UI is
 localized (English, Simplified Chinese, Japanese), and its rendering supports
 truecolor palettes while keeping the original monochrome dark/light themes as
 defaults.
 
 ```text
-   GLYPHFORGE                                                    dark  ·  emberfall.zip  ·  v1.1.0
+   GLYPHFORGE                                                    dark  ·  emberfall.zip  ·  v1.1.1
 
            ╔════════════════════════════════════════════════════════════════════════════╗
            ║                          ___ __  __ ___ ___ ___                            ║
@@ -52,7 +52,7 @@ defaults.
   scenarios (`--pack`, `--check`, `--replay`). The old Python packer and music
   generator were removed in 1.1.
 * **Installable software** — `build.ps1 -Package` produces a `dist/` folder and
-  a self-extracting `GlyphForge-1.1.0-Setup.exe` with a per-user installer,
+  a self-extracting `GlyphForge-1.1.1-Setup.exe` with a per-user installer,
   Start Menu/Desktop shortcuts, an uninstaller and an application icon.
 * **Trilingual engine UI** — English, Simplified Chinese and Japanese strings
   live in `lang/en.json`, `lang/zh.json`, `lang/ja.json`; switch with `--lang`,
@@ -61,7 +61,8 @@ defaults.
 * **Tactical combat** — grid battles (default 14×8) with terrain, speed-based
   initiative and rounds, movement ranges, melee/ranged attacks, AoE shapes
   (single/radius/line/cross), MP/cooldowns, heals, items, defend, flee and
-  distance-based disengagement. Enemies use JSON AI rules.
+  distance-based disengagement. The status panel shows the numbered action
+  order with the active unit highlighted. Enemies use JSON AI rules.
 * **Classes, skill trees and achievements** — class bonuses and per-level
   growth, skill points, prerequisite/level/point-gated skill learning, a
   per-scenario achievement tree and a persistent player profile.
@@ -160,7 +161,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Isrc \
 Confirm the build and check the version:
 
 ```powershell
-.\build\glyphforge.exe --version    # GlyphForge 1.1.0 (C++23)
+.\build\glyphforge.exe --version    # GlyphForge 1.1.1 (C++23)
 .\build\glyphforge.exe --help
 ```
 
@@ -242,7 +243,7 @@ the uninstaller (`build\GlyphForgeUninstall.exe`), a distribution folder
 build\
   glyphforge.exe
   GlyphForgeUninstall.exe
-  GlyphForge-1.1.0-Setup.exe
+  GlyphForge-1.1.1-Setup.exe
   dist\
     glyphforge.exe
     GlyphForgeUninstall.exe
@@ -265,6 +266,23 @@ Uninstall through **Windows Settings → Apps → GlyphForge**, or run
 and icon are Windows-only build artifacts; POSIX builds are plain executables
 that you copy wherever you like. The installer layout (GUI stub + appended ZIP
 payload + footer) is documented in `docs/packaging.md`.
+
+### GitHub Actions releases
+
+Every push and pull request builds and tests the engine on **Windows
+(MinGW-w64), Linux and macOS** in GitHub Actions
+(`.github/workflows/release.yml`). Pushing a version tag publishes a GitHub
+Release automatically:
+
+```bash
+git tag v1.1.1
+git push origin v1.1.1
+```
+
+The release contains `GlyphForge-1.1.1-Setup.exe` (Windows installer),
+`GlyphForge-1.1.1-windows-x86_64-portable.zip`,
+`GlyphForge-1.1.1-linux-x86_64.tar.gz`,
+`GlyphForge-1.1.1-macos-arm64.tar.gz` and a `SHA256SUMS.txt` file.
 
 ## Controls summary
 
@@ -335,7 +353,7 @@ in [`docs/demo-walkthrough.md`](docs/demo-walkthrough.md).
 
 English documentation lives in `docs/`; Chinese translations are the matching
 `*.zh-CN.md` files (translation is maintained as a separate task — the English
-pages are authoritative for 1.1.0).
+pages are authoritative for 1.1.1).
 
 | Page | English | 中文 |
 | --- | --- | --- |
@@ -359,7 +377,7 @@ pages are authoritative for 1.1.0).
 Other documents:
 
 * [`games/README.md`](games/README.md) — the demo packages, quests and how to repack them.
-* [`CHANGELOG.md`](CHANGELOG.md) — the 1.1.0 change list.
+* [`CHANGELOG.md`](CHANGELOG.md) — the 1.1.1 change list.
 
 ## Project layout
 
@@ -446,12 +464,12 @@ The in-app packer and Studio never run scenario content during validation.
 
 ## Version and compatibility
 
-* Engine version **1.1.0** (`src/version.hpp` is the single source of truth).
+* Engine version **1.1.1** (`src/version.hpp` is the single source of truth).
 * Package format is still `"format": 1`; all 1.1 additions are optional fields,
   so 1.0 scenario packages keep loading. Unknown fields are still rejected.
 * Saves record the scenario version; a save created for a different scenario
   version is refused (`save was created for a different scenario version`).
-* See [`CHANGELOG.md`](CHANGELOG.md) for the full 1.1.0 change list.
+* See [`CHANGELOG.md`](CHANGELOG.md) for the full 1.1.1 change list.
 
 ## Credits
 

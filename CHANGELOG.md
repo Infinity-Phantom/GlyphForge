@@ -4,7 +4,18 @@ All notable changes to this project are documented in this file.
 The format is based on Keep a Changelog and this project adheres to
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.1.1] - 2026-12-05
+
+### Added
+
+- **Battle action order display**: the battle status panel now shows the
+  remaining action order for the current round as numbered unit names, with the
+  active unit bracketed and the order based on speed/initiative.
+- **GitHub Actions release pipeline**: `.github/workflows/release.yml` builds
+  and tests the engine on Windows (MinGW-w64), Linux and macOS for every push,
+  and on `v*` tags publishes a GitHub Release with the Windows installer,
+  portable archives and SHA-256 checksums.
+- `build.sh` accepts `EXTRA_FLAGS` for release builds (static libstdc++/libgcc).
 
 ### Fixed
 

@@ -43,7 +43,7 @@ struct InstallerOptions {
     std::filesystem::path stub_path;      // GUI setup stub executable
     std::filesystem::path output_path;    // produced setup executable
     std::string product_name = "GlyphForge";
-    std::string version = "1.1.0";
+    std::string version = "1.1.1";
     std::string entry_executable = "glyphforge.exe";
 };
 

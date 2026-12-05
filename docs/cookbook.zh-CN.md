@@ -1094,7 +1094,7 @@ Studio 在校验期间从不运行剧本内容，也从不使用 Python。完整
 .\build\glyphforge.exe --pack .coord\docs3\cookbook\pattern
 # Packed pattern (27 files) -> .coord\docs3\cookbook\pattern.zip
 .\build\glyphforge.exe --check .coord\docs3\cookbook\pattern.zip
-# GlyphForge 1.1.0 scenario check ... maps: 3, scripts: 18, music: 5, items: 6,
+# GlyphForge 1.1.1 scenario check ... maps: 3, scripts: 18, music: 5, items: 6,
 # enemies: 3, skills: 5, classes: 2, actors: 1, achieves: 3, encounters: 2,
 # perms: DANGEROUS (exec or file access requested), compiled: 18 programs
 # OK

@@ -289,5 +289,5 @@ REM Windows
 `--out <file.zip>` 可写到别处。`--check` 对已打包的 `.zip` 执行与引擎运行时
 相同的校验。
 
-1.1.0 提交的 `.zip` 大小约为 1.29 MiB（`emberfall.zip`）和 270 KiB
+1.1.1 提交的 `.zip` 大小约为 1.29 MiB（`emberfall.zip`）和 270 KiB
 （`tutorial.zip`）；其中 WAV 音乐占了大头。

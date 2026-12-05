@@ -26,7 +26,7 @@ mouse exploration, the in-app Studio and runtime language switching.
   `--frames` always renders a fixed 100×30 canvas.
 * On Windows, a console with ANSI/VT support (Windows 10+, Windows Terminal,
   conhost). The engine switches to the alternate screen, hides the cursor, sets
-  the window icon/title (`GlyphForge 1.1.0`) and restores the console on exit.
+  the window icon/title (`GlyphForge 1.1.1`) and restores the console on exit.
 * On POSIX, a UTF-8 terminal. Background music needs `ffplay`, `mpv`, `aplay` or
   `paplay` on `PATH`; without one the game runs silently (not an error).
 * **Colors**: truecolor (24-bit) is used when a scenario defines a palette.
@@ -351,8 +351,8 @@ a controls reminder, a security warning and the credits.
 ## Battle
 
 Battles start from the `battle` script command (`battle <enemy-or-encounter>`).
-The screen shows the grid, a status panel (turn order/queue, party and enemy
-HP/MP), a log panel and a phase/action panel. Each player-controlled unit has a
+The screen shows the grid, a status panel (numbered turn order with the active
+unit bracketed, party and enemy HP/MP), a log panel and a phase/action panel. Each player-controlled unit has a
 movement phase and then an action phase; enemy units act automatically after a
 short delay.
 

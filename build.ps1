@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Builds GlyphForge 1.1 (and optionally tests, distribution and installer)
+  Builds GlyphForge (and optionally tests, distribution and installer)
   with g++ and C++23.
 
 .EXAMPLE
@@ -157,7 +157,10 @@ try {
             }
         }
 
-        $installer = Join-Path $root "build\GlyphForge-1.1.0-Setup.exe"
+        $version = "1.1.1"
+        $versionMatch = Select-String -Path (Join-Path $root "src\version.hpp") -Pattern 'kVersion = "([^"]+)"'
+        if ($versionMatch) { $version = $versionMatch.Matches[0].Groups[1].Value }
+        $installer = Join-Path $root "build\GlyphForge-$version-Setup.exe"
         Write-Host "packaging: building installer -> $installer"
         & $output --build-installer --dist $dist --stub $setupStub --output $installer
         if ($LASTEXITCODE -ne 0) {

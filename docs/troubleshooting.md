@@ -519,7 +519,7 @@ that too.
   requires windres (MinGW binutils)"). Build the engine without `-Package` if
   you only need the executable.
 * The produced installer is
-  `build\GlyphForge-1.1.0-Setup.exe`; the distribution folder is `build\dist\`.
+  `build\GlyphForge-1.1.1-Setup.exe`; the distribution folder is `build\dist\`.
 * Setup installs **per user** to `%LOCALAPPDATA%\Programs\GlyphForge` and does
   not need administrator rights.
 * `This executable is not a valid GlyphForge installer.` — the file does not
@@ -570,7 +570,7 @@ that too.
 * A save records the scenario `version`; changing the version invalidates old
   saves for that scenario. To keep saves across content updates, keep the
   version stable until you want a save break.
-* `--version` and `--check` print `1.1.0`; if you see 1.0.0 you are running an
+* `--version` and `--check` print `1.1.1`; if you see 1.0.0 you are running an
   old executable — rebuild.
 
 ---

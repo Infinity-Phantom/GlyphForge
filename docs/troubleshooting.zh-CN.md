@@ -470,7 +470,7 @@ Windows 10+ 控制台支持所需的 ANSI/VT 输出；Windows Terminal、`conhos
 * `build.ps1 -Package` 需要 MinGW `windres`（失败时提示 "packaging requires
   windres (MinGW binutils)"）。如果只需要可执行文件，不用 `-Package` 构建
   引擎即可。
-* 生成的安装程序是 `build\GlyphForge-1.1.0-Setup.exe`；发行目录是
+* 生成的安装程序是 `build\GlyphForge-1.1.1-Setup.exe`；发行目录是
   `build\dist\`。
 * 安装程序**按用户**安装到 `%LOCALAPPDATA%\Programs\GlyphForge`，不需要管理员
   权限。
@@ -514,7 +514,7 @@ Windows 10+ 控制台支持所需的 ANSI/VT 输出；Windows Terminal、`conhos
   无法在 1.0 引擎上加载。
 * 存档记录剧本 `version`；更改版本会让该剧本的旧存档失效。要在内容更新间保留
   存档，请保持版本稳定，直到你确实想断开存档。
-* `--version` 和 `--check` 打印 `1.1.0`；如果你看到 1.0.0，说明运行的是旧
+* `--version` 和 `--check` 打印 `1.1.1`；如果你看到 1.0.0，说明运行的是旧
   可执行文件——重新构建。
 
 ---

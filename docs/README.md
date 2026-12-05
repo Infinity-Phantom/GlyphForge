@@ -7,9 +7,9 @@ turns it into a playable exploration RPG with dialogue, choices, shops, party
 members, tactical many-vs-many battles, classes, equipment, achievements and
 endings.
 
-This page is the index for the 1.1.0 documentation. Every page has a Chinese
+This page is the index for the 1.1.1 documentation. Every page has a Chinese
 translation with a `.zh-CN.md` suffix, maintained by a separate translation
-pass; the English pages are authoritative for 1.1.0.
+pass; the English pages are authoritative for 1.1.1.
 
 ## What is new in 1.1
 

@@ -4,7 +4,7 @@
 依据实现（`src/game/content.cpp`、`src/game/script.cpp`、`src/core/zip.cpp`、
 `src/game/save.cpp`、`src/game/profile.cpp`）以及用随附引擎验证过的包编写。
 
-本页中的完整包示例均已用 GlyphForge 1.1.0 的 `--pack`/`--check` 打包并校验；
+本页中的完整包示例均已用 GlyphForge 1.1.1 的 `--pack`/`--check` 打包并校验；
 存档/档案/配置 JSON 示例与引擎自身写入器的输出一致。[快速入门](quickstart.zh-CN.md)
 有一个十分钟的第一个剧本；[示例剧本导览](demo-walkthrough.zh-CN.md) 介绍随附的两个
 游戏，它们是最好的大型示例；仓库中的 `games/emberfall/game.json` 是一个完整的 1.1
@@ -721,11 +721,11 @@ scenario validation failed with 1 error(s):
 
 ```text
 $ glyphforge --check games/emberfall.zip
-GlyphForge 1.1.0 scenario check
+GlyphForge 1.1.1 scenario check
   package  : games/emberfall.zip
   id       : emberfall
   title    : Emberfall
-  version  : 1.1.0
+  version  : 1.1.1
   language : en
   maps     : 3
   scripts  : 10
@@ -840,7 +840,7 @@ saves/
 {
   "format": 1,
   "game_id": "docs_demo",
-  "game_version": "1.1.0",
+  "game_version": "1.1.1",
   "saved_at": "2026-11-30T12:34:56Z",
   "location": "Ashen Field",
   "level": 2,
@@ -922,7 +922,7 @@ saves/
 
 ## 10. 一个完整的 1.1 最小包
 
-以下三个文件已用 `glyphforge --pack` 打包并通过 1.1.0 的
+以下三个文件已用 `glyphforge --pack` 打包并通过 1.1.1 的
 `glyphforge --check`。它们使用了一个职业、一个技能、一个成就、一个 AI 敌人和一个
 带地形的遭遇。
 

@@ -12,7 +12,7 @@
 //   g++ -std=c++23 -O2 -Wall -Wextra -Isrc -mwindows -static
 //       src/setup.cpp src/game/installer.cpp src/core/zip_writer.cpp
 //       src/core/zip.cpp src/core/inflate.cpp build/setup_res.o
-//       -o build/GlyphForge-1.1.0-Setup-stub.exe
+//       -o build/GlyphForge-1.1.1-Setup-stub.exe
 //       -lole32 -luuid -lshell32 -ladvapi32 -luser32
 
 #define WIN32_LEAN_AND_MEAN

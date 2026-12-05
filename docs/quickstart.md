@@ -64,7 +64,7 @@ Confirm the build:
 
 ```powershell
 .\build\glyphforge.exe --version
-# GlyphForge 1.1.0 (C++23)
+# GlyphForge 1.1.1 (C++23)
 .\build\glyphforge.exe --help
 ```
 
@@ -78,11 +78,11 @@ needs no terminal and exits `0` on success:
 ```
 
 ```text
-GlyphForge 1.1.0 scenario check
+GlyphForge 1.1.1 scenario check
   package  : games\emberfall.zip
   id       : emberfall
   title    : Emberfall
-  version  : 1.1.0
+  version  : 1.1.1
   language : en
   maps     : 3
   scripts  : 10
@@ -161,7 +161,7 @@ per-enemy AI rules.
   "title": "Emberwatch",
   "subtitle": "A quickstart in one room",
   "author": "Your Name",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "A minimal 1.1 scenario: one class, a skill, a starting weapon, an achievement tree, a colored UI and a two-enemy tactical encounter with custom AI.",
   "language": "en",
   "theme": "dark",
@@ -492,11 +492,11 @@ archive:
 ```
 
 ```text
-GlyphForge 1.1.0 scenario check
+GlyphForge 1.1.1 scenario check
   package  : emberwatch.zip
   id       : emberwatch
   title    : Emberwatch
-  version  : 1.1.0
+  version  : 1.1.1
   language : en
   maps     : 1
   scripts  : 1

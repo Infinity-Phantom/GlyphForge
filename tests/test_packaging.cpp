@@ -245,15 +245,15 @@ GF_TEST(packaging_resource_scripts) {
 
 GF_TEST(packaging_version_sync) {
     // src/version.hpp is the single source of truth.
-    GF_CHECK_EQ(std::string(gf::kVersion), std::string("1.1.0"));
+    GF_CHECK_EQ(std::string(gf::kVersion), std::string("1.1.1"));
     GF_CHECK_EQ(std::string(gf::kProductName), std::string("GlyphForge"));
     GF_CHECK_EQ(std::string(gf::kProductCompany),
                 std::string("Infinity-Phantom"));
     GF_CHECK_EQ(std::string(gf::kProductFileVersion),
-                std::string("1.1.0.0"));
+                std::string("1.1.1.0"));
     GF_CHECK_EQ(gf::kVersionMajor, 1);
     GF_CHECK_EQ(gf::kVersionMinor, 1);
-    GF_CHECK_EQ(gf::kVersionPatch, 0);
+    GF_CHECK_EQ(gf::kVersionPatch, 1);
 
     // The .rc scripts mirror those numbers as preprocessor macros because
     // windres cannot evaluate C++ constants.

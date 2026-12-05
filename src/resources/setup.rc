@@ -11,13 +11,13 @@
 #define GF_VERSION_MINOR 1
 #endif
 #if !defined(GF_VERSION_PATCH)
-#define GF_VERSION_PATCH 0
+#define GF_VERSION_PATCH 1
 #endif
 #if !defined(GF_VERSION_BUILD)
 #define GF_VERSION_BUILD 0
 #endif
 #if !defined(GF_FILE_VERSION_STRING)
-#define GF_FILE_VERSION_STRING "1.1.0.0"
+#define GF_FILE_VERSION_STRING "1.1.1.0"
 #endif
 #if !defined(GF_PRODUCT_NAME)
 #define GF_PRODUCT_NAME "GlyphForge"
@@ -46,7 +46,7 @@ BEGIN
             VALUE "FileVersion", GF_FILE_VERSION_STRING
             VALUE "InternalName", "GlyphForgeSetup"
             VALUE "LegalCopyright", "Copyright (C) 2026 Infinity-Phantom"
-            VALUE "OriginalFilename", "GlyphForge-1.1.0-Setup.exe"
+            VALUE "OriginalFilename", "GlyphForge-1.1.1-Setup.exe"
             VALUE "ProductName", GF_PRODUCT_NAME
             VALUE "ProductVersion", GF_FILE_VERSION_STRING
         END

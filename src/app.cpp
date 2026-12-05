@@ -271,7 +271,8 @@ void set_window_identity() {
             SendMessageW(console, WM_SETICON, ICON_SMALL,
                          reinterpret_cast<LPARAM>(icon));
         }
-        SetConsoleTitleW(L"GlyphForge 1.1.0");
+        const std::string title = std::string("GlyphForge ") + gf::kVersion;
+        SetConsoleTitleW(std::wstring(title.begin(), title.end()).c_str());
     }
 #endif
 }

@@ -7,7 +7,7 @@ implementation (`src/game/content.cpp`, `src/game/script.cpp`, `src/core/zip.cpp
 bundled engine.
 
 The complete package examples on this page were packed and checked with
-`--pack`/`--check` on GlyphForge 1.1.0; the save/profile/config JSON examples
+`--pack`/`--check` on GlyphForge 1.1.1; the save/profile/config JSON examples
 match the engine's own writers. The [quickstart](quickstart.md) has a
 ten-minute first scenario; the [demo walkthrough](demo-walkthrough.md) describes
 the two shipped games, which are the best large examples; `games/emberfall/game.json`
@@ -747,11 +747,11 @@ validation/load failure, `2` usage error.
 
 ```text
 $ glyphforge --check games/emberfall.zip
-GlyphForge 1.1.0 scenario check
+GlyphForge 1.1.1 scenario check
   package  : games/emberfall.zip
   id       : emberfall
   title    : Emberfall
-  version  : 1.1.0
+  version  : 1.1.1
   language : en
   maps     : 3
   scripts  : 10
@@ -870,7 +870,7 @@ Example (the engine writes 2-space indented JSON):
 {
   "format": 1,
   "game_id": "docs_demo",
-  "game_version": "1.1.0",
+  "game_version": "1.1.1",
   "saved_at": "2026-11-30T12:34:56Z",
   "location": "Ashen Field",
   "level": 2,
@@ -956,7 +956,7 @@ language, or exits a session. `--theme` overrides the theme for that run.
 ## 10. A complete minimal 1.1 package
 
 The following three files were packed with `glyphforge --pack` and accepted by
-`glyphforge --check` on 1.1.0. They use a class, a skill, an achievement, an AI
+`glyphforge --check` on 1.1.1. They use a class, a skill, an achievement, an AI
 enemy and an encounter with terrain.
 
 `game.json`:

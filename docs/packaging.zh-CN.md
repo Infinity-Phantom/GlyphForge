@@ -97,7 +97,7 @@ Windows 发行构建由 `build.ps1 -Package` 驱动。它需要 `g++`（MinGW-w6
    * `README.md`、`README.zh-CN.md`、`CHANGELOG.md`、`CHANGELOG.zh-CN.md`，
      存在时的 `LICENSE`。
 5. 运行刚构建好的引擎以追加载荷：
-   `glyphforge --build-installer --dist build/dist --stub build/GlyphForgeSetupStub.exe --output build/GlyphForge-1.1.0-Setup.exe`。
+   `glyphforge --build-installer --dist build/dist --stub build/GlyphForgeSetupStub.exe --output build/GlyphForge-1.1.1-Setup.exe`。
 
 结果是**一个安装可执行文件**加上暂存的 `dist/` 目录。安装按用户进行（无需管理员
 权限），安装后的应用是多文件的，因此语言文件、文档和示例剧本都可以单独更新或
@@ -115,7 +115,7 @@ glyphforge --build-installer --dist <dir> --stub <stub.exe> --output <setup.exe>
 * 把 `--build-installer` 放在 `--output` **之前**：只有在已经看到
   `--build-installer` 之后，`--output` 才会被解释为安装器输出（否则它表示打包器
   的 `--out`）。
-* 产品名为 `GlyphForge`，版本来自 `src/version.hpp`（`1.1.0`），入口可执行文件
+* 产品名为 `GlyphForge`，版本来自 `src/version.hpp`（`1.1.1`），入口可执行文件
   默认为 `glyphforge.exe`。
 * 成功时打印 `Built installer: <path>` 并以 0 退出。
 
@@ -152,7 +152,7 @@ glyphforge --build-installer --dist <dir> --stub <stub.exe> --output <setup.exe>
 
 ## 5. 安装程序行为（Windows）
 
-`GlyphForge-1.1.0-Setup.exe` 是 GUI 程序（没有控制台窗口）：
+`GlyphForge-1.1.1-Setup.exe` 是 GUI 程序（没有控制台窗口）：
 
 1. 读取自身可执行文件字节，定位并解码载荷/页脚。
 2. 显示确认 MessageBox：
@@ -200,12 +200,12 @@ glyphforge --build-installer --dist <dir> --stub <stub.exe> --output <setup.exe>
 * `src/resources/glyphforge.rc`（引擎）、`setup.rc`（安装存根）和
   `uninstall.rc`（卸载程序）各自嵌入：
   * `1 ICON "glyphforge.ico"`（资源 ID 1；用 `-Iassets` 编译）；
-  * 一个 `VERSIONINFO` 块，`FILEVERSION`/`PRODUCTVERSION` 为 `1.1.0.0`，
+  * 一个 `VERSIONINFO` 块，`FILEVERSION`/`PRODUCTVERSION` 为 `1.1.1.0`，
     产品 `GlyphForge`，公司 `Infinity-Phantom`，文件描述和原始文件名。
 * `windres` 无法读取 C++ 常量，因此 `.rc` 文件把 `src/version.hpp` 中的值镜像为
   预处理器宏（可用 `-D` 覆盖），`tests/test_packaging.cpp` 会检查这些镜像与头文件
   保持同步。
-* 启动时引擎设置控制台窗口图标（资源 ID 1）和标题栏为 `GlyphForge 1.1.0`。
+* 启动时引擎设置控制台窗口图标（资源 ID 1）和标题栏为 `GlyphForge 1.1.1`。
 
 ## 8. 构建入口
 
@@ -213,15 +213,35 @@ glyphforge --build-installer --dist <dir> --stub <stub.exe> --output <setup.exe>
 | --- | --- | --- |
 | Windows | `.\build.ps1` | 引擎 `build\glyphforge.exe`（`windres` 可用时带图标/版本资源） |
 | Windows | `.\build.ps1 -Tests` | 构建并运行单元测试可执行文件 |
-| Windows | `.\build.ps1 -Package` | 引擎 + 安装存根 + 卸载程序 + `build\dist\` + `build\GlyphForge-1.1.0-Setup.exe` |
+| Windows | `.\build.ps1 -Package` | 引擎 + 安装存根 + 卸载程序 + `build\dist\` + `build\GlyphForge-1.1.1-Setup.exe` |
 | Windows | `.\build.ps1 -Clean -Tests` | 清理重建 + 测试 |
 | Windows | `build.bat` | 通过批处理包装构建引擎 |
 | POSIX | `./build.sh` | 引擎 `build/glyphforge` |
 | POSIX | `make` / `cmake` | 引擎构建（见仓库 `Makefile`/`CMakeLists.txt`） |
+| POSIX | `EXTRA_FLAGS="-static-libstdc++ -static-libgcc" ./build.sh` | 便携发布二进制（CI 使用） |
 | 任意 | `glyphforge --pack ...` | 剧本 ZIP（跨平台） |
 
 安装器/安装程序/卸载程序部分仅限 Windows；引擎、打包器、校验和游戏本身可在
 Windows、Linux 和 macOS 上构建并运行。
+
+### 8.1 GitHub Actions 自动发布
+
+`.github/workflows/release.yml` 在每次推送和 Pull Request 时使用
+`windows-latest` / `ubuntu-latest` / `macos-latest` 矩阵构建并测试引擎。推送
+`v1.1.1` 之类的标签时会额外创建 GitHub Release，包含：
+
+* `GlyphForge-1.1.1-Setup.exe` 与 Windows 便携 ZIP；
+* `GlyphForge-1.1.1-linux-x86_64.tar.gz`；
+* `GlyphForge-1.1.1-macos-arm64.tar.gz`；
+* `SHA256SUMS.txt`。
+
+POSIX 归档包含二进制、`lang/`、`docs/`、示例 `games/` 以及 README/CHANGELOG；
+它们使用静态 libstdc++/libgcc 构建，不依赖 CI 编译器的运行库。发布命令：
+
+```bash
+git tag v1.1.1
+git push origin v1.1.1
+```
 
 ## 9. 多文件安装布局
 
@@ -273,7 +293,7 @@ OK
 （`glyphforge.exe`、`GlyphForgeUninstall.exe`、`lang/en.json`、`docs/`、
 `games/`），并用 `--build-installer` 生成了一个安装程序。一个小型测试程序
 （`src/game/installer.cpp` 中的 `read_installer`）确认了页脚
-（`product=GlyphForge version=1.1.0 entry=glyphforge.exe footer_version=1`，
+（`product=GlyphForge version=1.1.1 entry=glyphforge.exe footer_version=1`，
 载荷偏移等于存根大小），读回了嵌入的 ZIP 并列出了其条目
 （`docs/quickstart.md`、`games/danger.zip`、`glyphforge.exe`、`lang/en.json`）。
 不带 `--dist`/`--stub`/`--output` 的 `--build-installer` 会打印文档所述的用法
